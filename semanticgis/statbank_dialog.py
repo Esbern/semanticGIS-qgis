@@ -1,7 +1,7 @@
 """Dialog: import a table from Danmarks Statistik's StatBank as a wide QGIS table, ready to calculate and join."""
 
-from qgis.core import Qgis, QgsApplication, QgsFeature, QgsField, QgsProject, QgsTask, QgsVectorLayer
-from qgis.PyQt.QtCore import QMetaType, Qt
+from qgis.core import Qgis, QgsApplication, QgsFeature, QgsField, QgsMessageLog, QgsProject, QgsTask, QgsVectorLayer
+from qgis.PyQt.QtCore import QMetaType, Qt, QTimer
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
 )
@@ -57,6 +57,10 @@ class StatBankDialog(QDialog):
         intro.setWordWrap(True); layout.addWidget(intro)
         row = QHBoxLayout()
         self.table = QLineEdit(); self.table.setPlaceholderText("FOLK1A"); self.table.returnPressed.connect(self.fetch_info)
+        # the table is fetched by itself when typing stops (Enter and the button still work)
+        self._typing = QTimer(self); self._typing.setSingleShot(True); self._typing.setInterval(800); self._typing.timeout.connect(self._typed)
+        self.table.textEdited.connect(lambda _: self._typing.start())
+        self._fetched = None
         self.fetch_button = QPushButton("Fetch table"); self.fetch_button.clicked.connect(self.fetch_info)
         row.addWidget(self.table); row.addWidget(self.fetch_button); layout.addLayout(row)
         self.title = QLabel(); self.title.setWordWrap(True); layout.addWidget(self.title)
@@ -77,10 +81,17 @@ class StatBankDialog(QDialog):
         QgsApplication.taskManager().addTask(task)
 
     # -- the table's variables ----------------------------------------------------------------------
+    def _typed(self):
+        tid = statbank.table_id(self.table.text())
+        if tid and len(tid) >= 4 and tid != self._fetched:
+            self.fetch_info()
+
     def fetch_info(self):
+        self._typing.stop()
         tid = statbank.table_id(self.table.text())
         if not tid:
             self.details.setText("Give a table code such as FOLK1A, or a link to a table on statistikbanken.dk."); return
+        self._fetched = tid
         self.fetch_button.setEnabled(False); self.details.setText(f"Fetching the description of {tid}…")
 
         def task_function(task):
@@ -89,8 +100,16 @@ class StatBankDialog(QDialog):
         def done(exception, info=None):
             self.fetch_button.setEnabled(True)
             if exception is not None:
-                self.details.setText(f"Could not fetch {tid}: {exception}"); return
-            self.show_info(info)
+                self._fetched = None
+                QgsMessageLog.logMessage(f"StatBank {tid}: {exception!r}", "SemanticGIS", Qgis.MessageLevel.Warning)
+                self.details.setText(f"Could not fetch {tid}: {exception}" + (" (is the code right? It is shown at the top of the table's page on statistikbanken.dk)" if "404" in str(exception) or "400" in str(exception) else "")); return
+            try:
+                self.show_info(info)
+            except Exception as error:          # say it, rather than leave the dialog waiting
+                import traceback
+                QgsMessageLog.logMessage(f"StatBank {tid}: {traceback.format_exc()}", "SemanticGIS", Qgis.MessageLevel.Critical)
+                self.details.setText(f"Could not show the variables of {tid}: {error}"); return
+            self.details.setText("Tick the values you want under each variable, then Import table.")
 
         self._start(QgsTask.fromFunction(f"Fetch StatBank table {tid}", task_function, on_finished=done))
 
