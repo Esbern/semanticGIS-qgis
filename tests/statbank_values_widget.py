@@ -53,6 +53,20 @@ expect("OK is allowed", picker.ok_button.isEnabled())
 text = picker.selection_text(); print("   ", text)
 sel = statbank.parse_selection(text, picker.info)
 expect("the text reads back as the ticked values", (sel["SOGN"] == [c for c, _ in picker.info.variables[0].values], len(sel["KIRKEBEV"]), len(sel["Tid"])), (True, 3, 1))   # the first is ticked by default
+# the picker's table goes back into the Table field (FOLK1A left in the field + KMSTA003 typed gave FOLK1AKMSTA003)
+table.setParameterValue("FOLK1AKMSTA003", ctx)
+picker.exec = lambda: True
+import semanticgis.statbank_dialog as SD
+orig = SD.StatBankDialog
+class Ready(orig):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **{**k, "table": ""}); self.info = picker.info; self.selection_text = lambda: text
+    def exec(self): return True
+SD.StatBankDialog = Ready
+values.choose()
+SD.StatBankDialog = orig
+expect("the Table field gets the picker's table", table.parameterValue(), "KMSTA003")
+expect("the Table field starts empty", alg.parameterDefinition("TABLE").defaultValue() in (None, ""))
 values.setParameterValue(text, ctx)
 expect("the field returns the text to the tool", values.parameterValue(), text)
 picker.deleteLater(); dlg.deleteLater(); app.processEvents(); del values, table, wrappers, picker, dlg, kept

@@ -25,4 +25,10 @@ try:
     processing.run("semanticgis:statbanktable", {"TABLE": "FOLK1A", "SELECTION": "KØN=9", "OUTPUT": "memory:"}); expect("a wrong code is refused", False)
 except Exception as e:
     expect("a wrong code is refused with its reason", "KØN has no value 9" in str(e))
+try:
+    processing.run("semanticgis:statbanktable", {"TABLE": "FOLK1AKMSTA003", "SELECTION": "", "OUTPUT": "memory:"}); expect("an unknown table is refused", False)
+except Exception as e:
+    expect("an unknown table is refused with its reason", "has no table FOLK1AKMSTA003" in str(e))
+r = processing.run("semanticgis:statbanktable", {"TABLE": "KMSTA003", "SELECTION": "SOGN=*; KIRKEBEV=B10; Tid=2025", "OUTPUT": "memory:"})
+expect("KMSTA003 with the user's selection", r["OUTPUT"].featureCount() > 2000)
 app.exitQgis(); print("failures:", fails); sys.exit(bool(fails))

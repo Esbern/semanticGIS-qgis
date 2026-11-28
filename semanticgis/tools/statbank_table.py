@@ -39,7 +39,7 @@ class StatBankTable(QgsProcessingAlgorithm):
                 "<b>Choose values…</b> beside the field shows the table's variables and codes to tick.")
 
     def initAlgorithm(self, config=None):
-        self.addParameter(QgsProcessingParameterString(self.TABLE, "Table (code or link)", defaultValue="FOLK1A"))
+        self.addParameter(QgsProcessingParameterString(self.TABLE, "Table (code such as FOLK1A, or a link)"))
         values = QgsProcessingParameterString(self.SELECTION, "Values (VARIABLE=code,code; …)", optional=True, multiLine=True)
         try:
             from . import statbank_values               # the Choose values… button, when the plugin has registered it
@@ -56,7 +56,13 @@ class StatBankTable(QgsProcessingAlgorithm):
         if not tid:
             raise QgsProcessingException("Give a table code such as FOLK1A, or a link to a table on statistikbanken.dk.")
         feedback.pushInfo(f"Fetching the description of {tid}…")
-        info = statbank.parse_tableinfo(statbank.fetch(statbank.tableinfo_url(tid)))
+        try:
+            info = statbank.parse_tableinfo(statbank.fetch(statbank.tableinfo_url(tid)))
+        except Exception as e:
+            if "400" in str(e) or "404" in str(e):
+                raise QgsProcessingException(f"Danmarks Statistik has no table {tid}: check the code (it is at the top of the table's page "
+                                             f"on statistikbanken.dk), or use Choose values… to look it up.") from None
+            raise QgsProcessingException(f"Could not fetch {tid} from Danmarks Statistik: {e}") from None
         codes = join_codes()
         try:
             sel = statbank.parse_selection(self.parameterAsString(parameters, self.SELECTION, context), info)

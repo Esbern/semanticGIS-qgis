@@ -8,6 +8,8 @@ from qgis.core import QgsProcessingParameterString
 from qgis.gui import QgsAbstractProcessingParameterWidgetWrapper, QgsGui, QgsProcessingParameterWidgetFactoryInterface
 from qgis.PyQt.QtWidgets import QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
+from .. import statbank
+
 WIDGET_TYPE = "semanticgis_statbank_values"
 TABLE = "TABLE"
 _factory = None
@@ -44,6 +46,10 @@ class ValuesWrapper(QgsAbstractProcessingParameterWidgetWrapper):
         dialog = StatBankDialog(None, None, self.text, picker=True, table=self.table_text())
         if dialog.exec() and dialog.info is not None:
             self.text.setPlainText(dialog.selection_text())
+            # the values belong to the table the picker showed: write its code into the Table field
+            if self.table_wrapper is not None and statbank.table_id(self.table_text()) != dialog.info.id:
+                from qgis.core import QgsProcessingContext
+                self.table_wrapper.setParameterValue(dialog.info.id, QgsProcessingContext())
 
     def setWidgetValue(self, value, context):
         self.text.setPlainText("" if value is None else str(value))
