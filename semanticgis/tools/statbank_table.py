@@ -18,6 +18,61 @@ def join_codes():
         return []
 
 
+def values_wrapper():
+    """A widget for the Values field in the Processing dialog: the text, and a button that shows the table's variables
+    to tick (the panel's dialog in picker mode). None where Processing's Python wrappers are not available."""
+    try:
+        from processing.gui.wrappers import WidgetWrapper
+        from qgis.PyQt.QtWidgets import QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+    except ImportError:
+        return None
+
+    class ValuesWrapper(WidgetWrapper):
+        def createWidget(self, **kwargs):
+            box = QWidget(); row = QHBoxLayout(box); row.setContentsMargins(0, 0, 0, 0)
+            self.text = QPlainTextEdit(); self.text.setPlaceholderText("e.g. KØN=1,2; Tid=2025K4  (empty: the defaults)"); self.text.setMaximumHeight(70)
+            col = QVBoxLayout(); self.button = QPushButton("Choose values…"); self.button.clicked.connect(self.choose)
+            col.addWidget(self.button); col.addStretch()
+            row.addWidget(self.text); row.addLayout(col)
+            self.table_wrapper = None
+            return box
+
+        def postInitialize(self, wrappers):
+            self.table_wrapper = next((w for w in wrappers if w.parameterDefinition().name() == StatBankTable.TABLE), None)
+
+        def table_text(self):
+            w = self.table_wrapper
+            if w is None:
+                return ""
+            for get in ("parameterValue", "value", "widgetValue"):
+                try:
+                    v = getattr(w, get)()
+                    if v:
+                        return str(v)
+                except Exception:
+                    continue
+            return ""
+
+        def choose(self):
+            from ..statbank_dialog import StatBankDialog
+            dialog = StatBankDialog(None, None, self.widget, picker=True, table=self.table_text())
+            if dialog.exec() and dialog.info is not None:
+                self.text.setPlainText(dialog.selection_text())
+                if self.table_wrapper is not None and not self.table_text():
+                    try:
+                        self.table_wrapper.setParameterValue(dialog.info.id, None)
+                    except Exception:
+                        pass
+
+        def setValue(self, value):
+            self.text.setPlainText("" if value is None else str(value))
+
+        def value(self):
+            return self.text.toPlainText()
+
+    return ValuesWrapper
+
+
 class StatBankTable(QgsProcessingAlgorithm):
     TABLE, SELECTION, TIME_ROWS, OUTPUT = "TABLE", "SELECTION", "TIME_ROWS", "OUTPUT"
 
@@ -36,11 +91,15 @@ class StatBankTable(QgsProcessingAlgorithm):
                 "<b>Values</b>: what to fetch beyond the defaults, as <code>VARIABLE=code,code</code> separated by semicolons, e.g. "
                 "<code>KØN=1,2; Tid=2025K4,2026K4</code>; <code>*</code> means all values, an empty list leaves the variable out (its total). "
                 "Defaults: all areas, the latest period, the total for every variable that can be left out, else its first value. "
-                "The table's variables and codes are listed on its page on statistikbanken.dk, or in the panel's dialog.")
+                "<b>Choose values…</b> beside the field shows the table's variables and codes to tick.")
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterString(self.TABLE, "Table (code or link)", defaultValue="FOLK1A"))
-        self.addParameter(QgsProcessingParameterString(self.SELECTION, "Values (VARIABLE=code,code; …)", optional=True, multiLine=True))
+        values = QgsProcessingParameterString(self.SELECTION, "Values (VARIABLE=code,code; …)", optional=True, multiLine=True)
+        wrapper = values_wrapper()
+        if wrapper is not None:
+            values.setMetadata({"widget_wrapper": {"class": wrapper}})
+        self.addParameter(values)
         self.addParameter(QgsProcessingParameterBoolean(self.TIME_ROWS, "Keep time as rows (one row per area and period)", defaultValue=False))
         self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, "Table", QgsProcessing.TypeVector))
 

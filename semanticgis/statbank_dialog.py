@@ -3,7 +3,7 @@
 from qgis.core import Qgis, QgsApplication, QgsFeature, QgsField, QgsMessageLog, QgsProject, QgsTask, QgsVectorLayer
 from qgis.PyQt.QtCore import QMetaType, Qt, QTimer
 from qgis.PyQt.QtWidgets import (
-    QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
 )
 
 from . import statbank
@@ -43,8 +43,10 @@ def build_layer(info, wide, url):
 
 
 class StatBankDialog(QDialog):
-    def __init__(self, iface, catalogue, parent=None, open_join=None):
+    def __init__(self, iface, catalogue, parent=None, open_join=None, picker=False, table=""):
+        """picker: only choose the values (for the Processing tool's Values field): OK returns them as selection_text()."""
         super().__init__(parent)
+        self.picker = picker
         self.iface, self.catalogue, self.open_join = iface, catalogue, open_join
         self.info, self.layer, self._tasks = None, None, set()
         self.setWindowTitle("Import a table from Danmarks Statistik")
@@ -74,6 +76,19 @@ class StatBankDialog(QDialog):
         self.join_button = QPushButton("Join it to the map…"); self.join_button.setEnabled(False); self.join_button.clicked.connect(self._join)
         buttons.addWidget(self.import_button); buttons.addWidget(self.join_button); buttons.addStretch(); layout.addLayout(buttons)
         self.details = QLabel(); self.details.setWordWrap(True); layout.addWidget(self.details)
+        if picker:
+            self.setWindowTitle("Choose the values to import from Danmarks Statistik")
+            intro.setText("Tick the values to fetch; OK writes them into the tool's Values field. Variables left unticked that "
+                          "can be left out give their total.")
+            for w in (self.time_rows, self.import_button, self.join_button):
+                w.hide()
+            box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+            box.accepted.connect(self.accept); box.rejected.connect(self.reject)
+            self.ok_button = box.button(QDialogButtonBox.StandardButton.Ok); self.ok_button.setEnabled(False)
+            layout.addWidget(box)
+        if table:
+            self.table.setText(table)
+            QTimer.singleShot(0, self.fetch_info)
 
     def _start(self, task):
         self._tasks.add(task)
@@ -151,6 +166,19 @@ class StatBankDialog(QDialog):
         self.size.setText(f"{n:,} cells selected" + (f" — tick at least one value of {', '.join(missing)}" if missing else "")
                           + (f" — too many (at most {statbank.MAX_CELLS:,})" if n > statbank.MAX_CELLS else ""))
         self.import_button.setEnabled(ok)
+        if self.picker:
+            self.ok_button.setEnabled(not missing and n > 0)
+
+    def selection_text(self):
+        """The ticked values as the Processing tool writes them: VARIABLE=code,code; '*' for all; VARIABLE= for the total."""
+        sel, parts = self.selection(), []
+        for v in self.info.variables:
+            codes = sel.get(v.id)
+            if codes:
+                parts.append(f"{v.id}=" + ("*" if len(codes) == len(v.values) else ",".join(codes)))
+            elif v.elimination:
+                parts.append(f"{v.id}=")
+        return "; ".join(parts)
 
     # -- import -------------------------------------------------------------------------------------
     def run_import(self):
