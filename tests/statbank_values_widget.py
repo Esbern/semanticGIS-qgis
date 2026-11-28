@@ -45,4 +45,5 @@ sel = statbank.parse_selection(text, picker.info)
 expect("the text reads back as the ticked values", (sel["SOGN"] == [c for c, _ in picker.info.variables[0].values], len(sel["KIRKEBEV"]), len(sel["Tid"])), (True, 3, 1))   # the first is ticked by default
 values.setValue(text)
 expect("the field returns the text to the tool", values.value(), text)
+picker.deleteLater(); dlg.deleteLater(); app.processEvents(); del values, wrappers, picker, dlg
 print("FAILS:", fails); app.exitQgis(); sys.exit(1 if fails else 0)
