@@ -28,8 +28,9 @@ class SemanticGisPlugin:
     def initProcessing(self):
         """The SemanticGIS tools in the Processing Toolbox (QGIS calls this, as metadata says hasProcessingProvider)."""
         if self.provider is None:
-            from .tools import SemanticGisProvider
+            from .tools import SemanticGisProvider, statbank_values
 
+            statbank_values.register()           # before the tools are created: they ask for it in initAlgorithm
             self.provider = SemanticGisProvider()
             QgsApplication.processingRegistry().addProvider(self.provider)
 
@@ -118,6 +119,8 @@ class SemanticGisPlugin:
         if self.provider is not None:
             QgsApplication.processingRegistry().removeProvider(self.provider)
             self.provider = None
+            from .tools import statbank_values
+            statbank_values.unregister()
         KEYS.uninstall()
         try:
             QgsProject.instance().readProject.disconnect(self._project_read)

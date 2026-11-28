@@ -11,7 +11,8 @@ Processing.initialize()
 from qgis.PyQt.QtCore import Qt
 from semanticgis import statbank
 from semanticgis.statbank_dialog import StatBankDialog
-from semanticgis.tools import SemanticGisProvider
+from semanticgis.tools import SemanticGisProvider, statbank_values
+expect_registered = statbank_values.register()
 PROVIDER = SemanticGisProvider(); QgsApplication.processingRegistry().addProvider(PROVIDER)
 fails = 0
 def expect(label, got, want=True):
@@ -22,16 +23,25 @@ def pump(cond, s=60):
     while time.time() - t < s and not cond(): app.processEvents(); time.sleep(0.05)
     return cond()
 
+expect("the widget type is registered", expect_registered)
 alg = QgsApplication.processingRegistry().algorithmById("semanticgis:statbanktable")
 try:                                                   # QGIS 4
     from processing.gui.algorithm_widget import AlgorithmWidget as AlgorithmDialog
 except ImportError:                                    # QGIS 3
     from processing.gui.AlgorithmDialog import AlgorithmDialog
 dlg = AlgorithmDialog(alg.create())
-wrappers = dlg.mainWidget().wrappers
-values = wrappers["SELECTION"]
-expect("the Values field has the Choose values button", type(values).__name__ == "ValuesWrapper" and values.button.text() == "Choose values…")
-wrappers["TABLE"].setParameterValue("KMSTA003", dlg.processingContext())
+from qgis.gui import QgsGui, QgsProcessingGui
+values = QgsGui.processingGuiRegistry().createParameterWidgetWrapper(alg.parameterDefinition("SELECTION"), QgsProcessingGui.WidgetType.Standard)
+table = QgsGui.processingGuiRegistry().createParameterWidgetWrapper(alg.parameterDefinition("TABLE"), QgsProcessingGui.WidgetType.Standard)
+from qgis.core import QgsProcessingContext
+ctx = QgsProcessingContext()
+kept = [values.createWrappedWidget(ctx), table.createWrappedWidget(ctx)]   # (in a dialog the layout keeps them)
+values.postInitialize([values, table])
+wrappers = {"SELECTION": values, "TABLE": table}
+expect("the Values field has the Choose values button", (type(values).__name__, values.button.text()), ("ValuesWrapper", "Choose values…"))
+from qgis.PyQt.QtWidgets import QPushButton
+expect("the button is in the tool's own dialog", any(b.text() == "Choose values…" for b in dlg.findChildren(QPushButton)))
+table.setParameterValue("KMSTA003", ctx)
 expect("the button reads the table from the Table field", values.table_text(), "KMSTA003")
 
 picker = StatBankDialog(None, None, picker=True, table=values.table_text())
@@ -43,7 +53,7 @@ expect("OK is allowed", picker.ok_button.isEnabled())
 text = picker.selection_text(); print("   ", text)
 sel = statbank.parse_selection(text, picker.info)
 expect("the text reads back as the ticked values", (sel["SOGN"] == [c for c, _ in picker.info.variables[0].values], len(sel["KIRKEBEV"]), len(sel["Tid"])), (True, 3, 1))   # the first is ticked by default
-values.setValue(text)
-expect("the field returns the text to the tool", values.value(), text)
-picker.deleteLater(); dlg.deleteLater(); app.processEvents(); del values, wrappers, picker, dlg
+values.setParameterValue(text, ctx)
+expect("the field returns the text to the tool", values.parameterValue(), text)
+picker.deleteLater(); dlg.deleteLater(); app.processEvents(); del values, table, wrappers, picker, dlg, kept
 print("FAILS:", fails); app.exitQgis(); sys.exit(1 if fails else 0)
