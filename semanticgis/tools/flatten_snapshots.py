@@ -18,6 +18,7 @@ from qgis.core import (
     QgsProcessingParameterFeatureSource, QgsProcessingParameterField, QgsProcessingParameterString,
     QgsProcessingUtils, QgsSpatialIndex, QgsVectorLayer, QgsWkbTypes,
 )
+from .post import CarriesMetadata
 
 try:
     FIELD_ANY = QgsProcessingParameterField.Any
@@ -209,7 +210,7 @@ def overlay(current, older, fields, n_current, feedback):
     return pieces
 
 
-class FlattenSnapshots(QgsProcessingAlgorithm):
+class FlattenSnapshots(CarriesMetadata, QgsProcessingAlgorithm):
     INPUT, PERIOD, FIELDS, TOLERANCE, PREFIX, OUTPUT = "INPUT", "PERIOD_FIELD", "FIELDS", "TOLERANCE", "PREFIX", "OUTPUT"
 
     def name(self): return "flattensnapshots"

@@ -20,6 +20,7 @@ from qgis.core import (
 )
 
 from .compat import DOUBLE, INTEGER64, STRING
+from .post import CarriesMetadata
 
 SHAPES = ["Bounding box (rectangle)", "Convex hull", "Outline (simplified, follows the features)"]
 BBOX, HULL, OUTLINE = range(3)
@@ -104,7 +105,7 @@ def show_window(wkt, copied):
         pass
 
 
-class AreaOfInterestWkt(QgsProcessingAlgorithm):
+class AreaOfInterestWkt(CarriesMetadata, QgsProcessingAlgorithm):
     def name(self): return "aoiwkt"
     def displayName(self): return "Area of interest as WKT (WGS 84)"
     def group(self): return "Vector geometry"

@@ -17,6 +17,7 @@ from qgis.core import (
 
 from .aoi_wkt import DOUBLE_TYPE
 from .compat import DOUBLE, INTEGER64, STRING
+from .post import CarriesMetadata
 
 LINE, POLYGON = Qgis.GeometryType.Line, Qgis.GeometryType.Polygon
 
@@ -87,7 +88,7 @@ def dangle_sink(alg, parameters, name, context, crs, points):
     return dest, len(points)
 
 
-class BuildPartitionLines(QgsProcessingAlgorithm):
+class BuildPartitionLines(CarriesMetadata, QgsProcessingAlgorithm):
     AREA, ONLY_VISIBLE, SNAP, OUTPUT, DANGLES = "AREA", "ONLY_VISIBLE", "SNAP", "OUTPUT", "DANGLES"
 
     def name(self): return "partitionlines"
@@ -222,7 +223,7 @@ class _Styler(QgsProcessingLayerPostProcessorInterface):
         return _Styler.instance
 
 
-class PolygonizePartition(QgsProcessingAlgorithm):
+class PolygonizePartition(CarriesMetadata, QgsProcessingAlgorithm):
     INPUT, BUILDINGS, REMOVE_BUILDINGS, CENTERLINES, CL_FIELD, MIN_AREA, OUTPUT, DANGLES = (
         "INPUT", "BUILDINGS", "REMOVE_BUILDINGS", "CENTERLINES", "CL_FIELD", "MIN_AREA", "OUTPUT", "DANGLES")
 

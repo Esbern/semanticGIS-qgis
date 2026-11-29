@@ -14,6 +14,7 @@ from .aoi_wkt import AreaOfInterestWkt
 from .as_on_date import AsOnDate
 from .building_heights import BuildingHeights
 from .clip_to_geopackage import ClipToGeoPackage
+from .document_workflow import DocumentWorkflow
 from .flatten_snapshots import FlattenSnapshots
 from .join_table import JoinTable
 from .line_density import LineDensity
@@ -27,7 +28,7 @@ from .value_combination import ValueCombination
 from .zonal_statistics import ZonalStatisticsLegend
 
 ALGORITHMS = [TabulateAreaLegend, ZonalStatisticsLegend, RenumberFid, AreaOfInterestWkt, SnapshotSeries, FlattenSnapshots, ValueCombination,
-              UrbanContext, BuildingHeights, ClipToGeoPackage, AisDays, StatBankTable, JoinTable, AsOnDate, LineDensity, BuildPartitionLines, PolygonizePartition]
+              UrbanContext, BuildingHeights, ClipToGeoPackage, AisDays, StatBankTable, JoinTable, AsOnDate, DocumentWorkflow, LineDensity, BuildPartitionLines, PolygonizePartition]
 
 
 class SemanticGisProvider(QgsProcessingProvider):

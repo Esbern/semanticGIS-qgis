@@ -17,6 +17,7 @@ from qgis.core import (
 from qgis.PyQt.QtXml import QDomDocument
 
 from .compat import save_default_style, set_creation_options
+from .post import CarriesMetadata
 
 PICTURES = {"wms", "xyz", "arcgismapserver", "vectortile", "mbtilesvectortiles"}   # map images, not data
 
@@ -103,7 +104,7 @@ def write_raster(layer, rect, crs, res, path, transform_context, options=("COMPR
     return None if error == QgsRasterFileWriter.NoError else f"write error {error}"
 
 
-class ClipToGeoPackage(QgsProcessingAlgorithm):
+class ClipToGeoPackage(CarriesMetadata, QgsProcessingAlgorithm):
     AREA, ONLY_VISIBLE, SKIP_EMPTY, SAVE_STYLES, INCLUDE_RASTERS, LOAD_RESULT, OUTPUT = (
         "AREA", "ONLY_VISIBLE", "SKIP_EMPTY", "SAVE_STYLES", "INCLUDE_RASTERS", "LOAD_RESULT", "OUTPUT")
 
@@ -160,6 +161,7 @@ class ClipToGeoPackage(QgsProcessingAlgorithm):
             os.remove(gpkg)
         raster_dir = os.path.splitext(gpkg)[0] + "_rasters"
         used, self.written, self.written_rasters = set(), [], []
+        self.sources = {}                     # output -> the input layer it was clipped from (its metadata goes with it)
         total, first = len(vectors) + len(rasters), True
 
         for i, layer in enumerate(vectors):
@@ -192,7 +194,7 @@ class ClipToGeoPackage(QgsProcessingAlgorithm):
             first = False
             if save_styles:
                 copy_style(layer, gpkg, table)
-            self.written.append((table, layer.name()))
+            self.written.append((table, layer.name())); self.sources[table] = layer
             feedback.pushInfo(f"  → {table} ({clipped.featureCount()} features)")
 
         area_rect = area.extent()
@@ -211,7 +213,7 @@ class ClipToGeoPackage(QgsProcessingAlgorithm):
             if error:
                 feedback.reportError(f"  skipped {layer.name()}: {error}")
             else:
-                self.written_rasters.append((path, layer.name()))
+                self.written_rasters.append((path, layer.name())); self.sources[path] = layer
                 feedback.pushInfo(f"  → {os.path.basename(path)}")
 
         if not self.written:
@@ -225,9 +227,12 @@ class ClipToGeoPackage(QgsProcessingAlgorithm):
         """Adding layers to the project happens on the main thread."""
         gpkg = getattr(self, "gpkg", None)
         if gpkg and getattr(self, "load_result", False):
-            add_group(context.project() or QgsProject.instance(), "Clipped – " + os.path.basename(gpkg),
-                      [QgsVectorLayer(f"{gpkg}|layername={t}", name, "ogr") for t, name in self.written]
-                      + [QgsRasterLayer(p, name) for p, name in self.written_rasters])
+            vectors = [(t, QgsVectorLayer(f"{gpkg}|layername={t}", name, "ogr")) for t, name in self.written]
+            rasters = [(p, QgsRasterLayer(p, name)) for p, name in self.written_rasters]
+            for key, layer in vectors + rasters:          # each keeps its own input's metadata, with the clip as a step
+                if layer.isValid() and key in self.sources:
+                    self.carry_to([layer], context, feedback, inputs=[self.sources[key]])
+            add_group(context.project() or QgsProject.instance(), "Clipped – " + os.path.basename(gpkg), [l for _, l in vectors + rasters])
         return {self.OUTPUT: gpkg}
 
 

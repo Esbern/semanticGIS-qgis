@@ -17,6 +17,7 @@ from qgis.core import (
 
 from .. import timeslice as T
 from .compat import advanced
+from .post import CarriesMetadata
 
 MODES = ["As it was on date 1", "New between date 1 and date 2 (exists on date 2, not on date 1)",
          "Gone between date 1 and date 2 (existed on date 1, not on date 2)"]
@@ -58,7 +59,7 @@ def plain(value):
     return value
 
 
-class AsOnDate(QgsProcessingAlgorithm):
+class AsOnDate(CarriesMetadata, QgsProcessingAlgorithm):
     INPUT, MODE, DATE1, DATE2, KNOWN, BUILDING, CODES, OUTPUT = "INPUT", "MODE", "DATE1", "DATE2", "KNOWN", "BUILDING", "CODES", "OUTPUT"
 
     def name(self): return "asondate"

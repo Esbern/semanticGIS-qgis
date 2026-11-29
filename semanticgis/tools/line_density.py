@@ -15,6 +15,7 @@ from qgis.core import (
 )
 
 from .flatten_snapshots import FIELD_ANY
+from .post import CarriesMetadata
 
 NODATA = -9999
 
@@ -50,7 +51,7 @@ def cells_of(points, x0, y1, size, columns, rows):
     return found
 
 
-class LineDensity(QgsProcessingAlgorithm):
+class LineDensity(CarriesMetadata, QgsProcessingAlgorithm):
     INPUT, COUNT, ID, TIME, CRS, SIZE, EXTENT, ZERO, OUTPUT = "INPUT", "COUNT", "ID_FIELD", "TIME_FIELD", "CRS", "CELL_SIZE", "EXTENT", "EMPTY_CELLS", "OUTPUT"
     COUNTS = ["Different vessels (or other id)", "Different vessels per day, added up", "Lines"]
     EMPTY = ["0", "No data"]

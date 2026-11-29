@@ -19,6 +19,7 @@ from qgis.core import (
 )
 
 from .compat import DOUBLE as AREA_TYPE, INTEGER64 as COUNT_TYPE
+from .post import CarriesMetadata
 
 UNITS = ["Pixel count", "Area (map units²)", "Percent of the zone's classified pixels"]
 STRIP = 2048   # raster rows read at a time, so a zone as large as Denmark still fits in memory
@@ -102,7 +103,7 @@ def count_zones(raster_path, band_no, zones, raster_crs, legend, context, feedba
     return rows, totals
 
 
-class TabulateAreaLegend(QgsProcessingAlgorithm):
+class TabulateAreaLegend(CarriesMetadata, QgsProcessingAlgorithm):
     def name(self): return "tabulatearealegend"
     def displayName(self): return "Tabulate area (legend labels)"
     def group(self): return "Raster analysis"

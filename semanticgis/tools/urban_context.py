@@ -26,6 +26,7 @@ from .building_heights import height_fields, with_heights
 from .clip_to_geopackage import add_group, write_raster
 from .compat import STRING, save_default_style
 from .snapshot_series import fetch
+from .post import CarriesMetadata
 
 GEODANMARK_WFS = "https://wfs.datafordeler.dk/GeoDanmarkVektor/GeoDanmark60_NOHIST_GML3/1.0.0/WFS"
 GEODANMARK_ATTRIBUTION = "GeoDanmark, Klimadatastyrelsen og kommunerne"
@@ -131,7 +132,7 @@ def refresh_crs_cache():
     T.invalidateCache()
 
 
-class UrbanContext(QgsProcessingAlgorithm):
+class UrbanContext(CarriesMetadata, QgsProcessingAlgorithm):
     AREA, EXTENT, THEMES_, HEIGHTS, RASTERS, ORTHO, OSM, IMAGE_RES, OUTPUT, LOAD, ATTRIBUTION = (
         "AREA", "EXTENT", "THEMES", "HEIGHTS", "RASTERS", "ORTHO", "OSM", "IMAGE_RES", "OUTPUT", "LOAD", "ATTRIBUTION")
 
@@ -361,6 +362,7 @@ class UrbanContext(QgsProcessingAlgorithm):
             if label not in getattr(self, "visible_images", set()):
                 hidden.add(raster.id())
             layers.append(raster)
+        self.carry_to([l for l in layers if l.isValid()], context, feedback)   # what made them, in their metadata
         group = add_group(project, "Urban context – " + os.path.basename(gpkg), layers)
         for node in group.findLayers():
             if node.layerId() in hidden:

@@ -223,6 +223,12 @@ def place_layer(layer, service, leaf, dataset, group_name=None, legend=None, loc
     }.items():
         layer.setCustomProperty(PROPERTY_PREFIX + key, value)
     _apply_meanings(layer, service, dataset)
+    try:                                   # what it is and where it came from, in the layer's own metadata
+        from .provenance import describe_loaded
+        used = dict(x.split("=", 1) for x in (layer.customProperty(PROPERTY_PREFIX + "variables") or "").split(",") if "=" in x)
+        describe_loaded(layer, service, leaf, dataset, used)
+    except Exception:
+        pass
     from qgis.core import QgsVectorLayer
 
     if isinstance(layer, QgsVectorLayer) and service.type == "file":

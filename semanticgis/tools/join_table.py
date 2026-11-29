@@ -10,12 +10,13 @@ from qgis.core import (
 )
 
 from .compat import advanced
+from .post import CarriesMetadata
 
 WHEN_LABELS = ["Automatic (each row at its period if the table has a period column; a table with periods in its column names: "
                "the start of the latest; else today)", "Today (the units valid now)", "On a date", "Each row at its own period"]
 
 
-class JoinTable(QgsProcessingAlgorithm):
+class JoinTable(CarriesMetadata, QgsProcessingAlgorithm):
     INPUT, FIELD, REFERENCE, LEVEL, WHEN, DATE, PERIOD, DETAILED, COUNTRY, OUTPUT = (
         "INPUT", "FIELD", "REFERENCE", "LEVEL", "WHEN", "DATE", "PERIOD", "DETAILED", "COUNTRY", "OUTPUT")
 
@@ -108,6 +109,7 @@ class JoinTable(QgsProcessingAlgorithm):
         for f in joined.getFeatures():
             sink.addFeature(f, QgsFeatureSink.FastInsert)
         feedback.pushInfo(f"{matched} rows joined to {c.source.unit} {label}" + (f"; unmatched: {', '.join(unmatched[:10])}" if unmatched else ""))
+        from ..provenance import step
         from .post import LayerInfo, join_metadata, table_properties
         table = getattr(c, "table", None) or layer
         props = {**table_properties(layer), **table_properties(joined)}       # the table's (statbank_…, area_…) and the join's
@@ -115,6 +117,7 @@ class JoinTable(QgsProcessingAlgorithm):
         if pfield:
             names = joined.fields().names()
             temporal = (next(n for n in names if n.endswith("period_from")), next(n for n in names if n.endswith("period_to")))
-        LayerInfo.attach(context, dest, name=joined.name(), metadata=join_metadata(layer, c, label, used, pfield),
+        LayerInfo.attach(context, dest, name=joined.name(), metadata=step(join_metadata(layer, c, label, used, pfield), f"SemanticGIS › {self.group()} › {self.displayName()}",
+                                       f"{c.field} to {c.source.unit} units {label}" + (f", the {c.level_name} rows" if getattr(c, 'level_name', None) else ""), [layer], abstract=False),
                          properties=props, temporal=temporal)
         return {self.OUTPUT: dest}

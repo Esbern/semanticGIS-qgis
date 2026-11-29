@@ -14,6 +14,7 @@ from qgis.PyQt.QtCore import QDate, QDateTime, QTime
 
 from . import ais_core as ais
 from .compat import DOUBLE, INTEGER64, STRING, advanced
+from .post import CarriesMetadata
 
 try:
     from qgis.PyQt.QtCore import QMetaType
@@ -69,7 +70,7 @@ class Temporal(QgsProcessingLayerPostProcessorInterface):
         p.setIsActive(True)
 
 
-class AisDays(QgsProcessingAlgorithm):
+class AisDays(CarriesMetadata, QgsProcessingAlgorithm):
     DATE, DAYS, EXTENT, HOUR_FROM, HOUR_TO, CLASS, TYPES, MMSI, GAP, KNOTS, SIMPLIFY, MINIMUM, FILE, OUTPUT, POINTS = (
         "DATE", "DAYS", "EXTENT", "HOUR_FROM", "HOUR_TO", "CLASSES", "SHIP_TYPES", "MMSI", "MAX_GAP", "MAX_KNOTS", "SIMPLIFY", "MIN_LENGTH", "FILE", "OUTPUT", "POINTS")
 

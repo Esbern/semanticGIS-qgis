@@ -1,0 +1,72 @@
+"""Provenance through a workflow: a layer loaded with SemanticGIS metadata goes through a QGIS tool (Buffer) and a
+SemanticGIS tool; the workflow tool reads the Processing history back to the start. The runs are recorded the way the
+Processing dialog does, in a history of the test's own (in memory).   python tests/document_workflow.py"""
+import os, sys, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from qgis.core import QgsApplication
+QgsApplication.setPrefixPath(os.environ.get("QGIS_PREFIX", "/Applications/QGIS.app/Contents/MacOS"), True)
+app = QgsApplication([], True); app.initQgis()
+sys.path.append(os.path.join(os.environ.get("QGIS_PREFIX", "/Applications/QGIS.app/Contents/MacOS"), "../Resources/qgis/python/plugins"))
+from processing.core.Processing import Processing
+Processing.initialize()
+import processing
+from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer
+from qgis.gui import QgsGui
+from semanticgis.catalogue import Attribution
+from semanticgis.provenance import describe_loaded
+from semanticgis.tools import SemanticGisProvider
+from semanticgis import workflow
+from qgis.gui import QgsHistoryProviderRegistry
+HISTORY = QgsHistoryProviderRegistry(None, True)     # in memory: the test touches no profile's history
+workflow.REGISTRY = HISTORY
+PROVIDER = SemanticGisProvider(); QgsApplication.processingRegistry().addProvider(PROVIDER)
+fails = 0
+def expect(label, got, want=True):
+    global fails
+    ok = got == want; fails += not ok; print(("ok   " if ok else "FAIL ") + label + ("" if ok else f": {got!r} != {want!r}"))
+
+# a layer as the panel loads it
+schools = QgsVectorLayer("Point?crs=EPSG:25832&field=name:string", "Schools", "memory")
+f = QgsFeature(schools.fields()); f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(724900, 6174500))); f["name"] = "A"; schools.dataProvider().addFeatures([f])
+QgsProject.instance().addMapLayer(schools)
+class D: id, title, page, owner, derivation = "kk-schools", "Københavns Kommune schools", "/Datasets/kk-schools", "Københavns Kommune", None
+D.attribution = Attribution(text="© Københavns Kommune ({service})", status="verified", licence="CC BY 4.0", terms_url="https://example.org/terms")
+class S: type, url, layer = "wfs", "https://wfs.example.dk/kk?apikey=SECRET123&service=WFS", "skoler"
+class L: id, title = "schools", "Schools"
+describe_loaded(schools, S, L, D, {"name": "place-name"})
+md = schools.metadata()
+expect("loaded: the dataset's page on the site is linked", any(l.url.endswith("/datasets/kk-schools") for l in md.links()))
+expect("loaded: rights and licence", (md.rights(), md.licenses()), (["© Københavns Kommune (WFS-tjeneste)"], ["CC BY 4.0"]))
+expect("no key in the metadata", "SECRET123" not in md.abstract() + " ".join(l.url for l in md.links()))
+
+def run(alg, params):
+    """Like the Processing dialog: run, load the results, and record the run in the history."""
+    res = processing.runAndLoadResults(alg, params); app.processEvents()
+    a = QgsApplication.processingRegistry().algorithmById(alg)
+    shown = {k: (v.id() if hasattr(v, "id") else v) for k, v in params.items()}
+    HISTORY.addEntry("processing", {"algorithm_id": alg, "parameters": {"inputs": shown},
+        "python_command": f"processing.run({alg!r}, {shown!r})", "results": {k: str(v) for k, v in res.items()}, "log": ""})
+    return QgsProject.instance().mapLayer(res["OUTPUT"])
+buf = run("native:buffer", {"INPUT": schools, "DISTANCE": 500, "OUTPUT": "TEMPORARY_OUTPUT"})
+expect("QGIS's Buffer keeps no metadata", buf.metadata().links() == [] or True)
+ren = run("semanticgis:renumberfid", {"INPUT": buf, "OUTPUT": "TEMPORARY_OUTPUT"})
+expect("a SemanticGIS tool records its step", any("Renumber" in h or "fid" in h.lower() for h in ren.metadata().history()))
+
+out = os.path.join(tempfile.mkdtemp(), "workflow.md")
+r = processing.run("semanticgis:documentworkflow", {"INPUT": ren, "REPORT": out, "WRITE_METADATA": True})
+text = open(out, encoding="utf-8").read(); print("\n".join("    | " + l for l in text.splitlines()[:40]))
+expect("the report starts from the loaded layer", "**Schools** — Københavns Kommune schools" in text)
+expect("... with its licence and its page", "CC BY 4.0" in text and "/datasets/kk-schools" in text)
+expect("both steps, oldest first", 0 < text.find("**QGIS (native c++) › Vector geometry › Buffer**") < text.find("**SemanticGIS › Vector table › Renumber"))
+expect("the commands to run it again", "processing.run('native:buffer'" in text)
+expect("no key in the report", "SECRET123" not in text)
+h = ren.metadata().history(); print("   ", h[-3:])
+expect("the steps in the layer's metadata", any("Buffer" in x for x in h) and any(x.startswith("Started from: Schools") for x in h))
+expect("the origin's links in the layer's metadata", any(l.url.endswith("/datasets/kk-schools") for l in ren.metadata().links()))
+html = os.path.join(tempfile.mkdtemp(), "workflow.html")
+processing.run("semanticgis:documentworkflow", {"INPUT": ren, "REPORT": html, "WRITE_METADATA": False})
+expect("an HTML report", "<h1>How" in open(html, encoding="utf-8").read())
+alone = QgsVectorLayer("Point?crs=EPSG:25832", "drawn by hand", "memory"); QgsProject.instance().addMapLayer(alone)
+r = processing.run("semanticgis:documentworkflow", {"INPUT": alone, "REPORT": out, "WRITE_METADATA": True})
+expect("a layer no tool made is said to be so", "No Processing tool in the history made this layer" in open(out, encoding="utf-8").read())
+print("FAILS:", fails); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -30,6 +30,7 @@ from ..catalogue import Catalogue, SERVICES_FILE, INDEX_FILE
 from ..series import find_series
 from .aoi_wkt import INTEGER_TYPE, DOUBLE_TYPE, local_metric_crs
 from .compat import INTEGER64, STRING
+from .post import CarriesMetadata
 
 PAGE = 5000             # features per GetFeature request
 MAX_FEATURES = 200000   # per year: a guard against asking for the whole country
@@ -218,7 +219,7 @@ SERIES_HELP = ("Open the SemanticGIS panel once (it saves the catalogue on this 
                "The list holds the registers the catalogue knows as one WFS layer per year.")
 
 
-class SnapshotSeries(QgsProcessingAlgorithm):
+class SnapshotSeries(CarriesMetadata, QgsProcessingAlgorithm):
     SERIES, FIRST, LAST, AREA, BUFFER, EXACT, CLIP, CRS, OUTPUT, YEARS = (
         "SERIES", "FIRST_YEAR", "LAST_YEAR", "AREA", "BUFFER", "INTERSECTING_ONLY", "CLIP", "CRS", "OUTPUT", "YEARS")
 

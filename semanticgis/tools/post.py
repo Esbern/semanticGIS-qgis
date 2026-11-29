@@ -92,3 +92,76 @@ def table_properties(table):
         if key.startswith(PROPERTY_PREFIX):
             out[key[len(PROPERTY_PREFIX):]] = table.customProperty(key)
     return out
+
+
+class CarriesMetadata:
+    """For a tool's class, before QgsProcessingAlgorithm: each output loaded into the project gets the inputs' metadata
+    (titles, rights, licences, links to the SemanticGIS site) and a step in its history; a GeoPackage output keeps it.
+    A tool that sets its own post-processor (join, StatBank) is left alone; one that adds its layers itself calls
+    carry_to(layers, context, feedback)."""
+
+    LAYER_TYPES = ("source", "vector", "raster", "layer", "multilayer", "mesh", "pointcloud")
+
+    def prepareAlgorithm(self, parameters, context, feedback):
+        from qgis.core import QgsProcessingUtils
+        self._carry_inputs, self._carry_summary = [], []
+        for p in self.parameterDefinitions():
+            if p.isDestination() or parameters.get(p.name()) in (None, ""):
+                continue
+            value = parameters[p.name()]
+            if p.type() in self.LAYER_TYPES:
+                layers = []
+                try:
+                    if p.type() == "multilayer":
+                        layers = self.parameterAsLayerList(parameters, p.name(), context)
+                    else:
+                        v = value.source.staticValue() if hasattr(value, "source") else value
+                        l = QgsProcessingUtils.mapLayerFromString(str(v), context) if not hasattr(v, "metadata") else v
+                        layers = [l] if l is not None else []
+                except Exception:
+                    layers = []
+                self._carry_inputs += [l for l in layers if l is not None]
+                self._carry_summary.append(f"{p.description()}: {', '.join(l.name() for l in layers if l is not None) or redact_value(value)}")
+            elif p.type() not in ("field",) or value:
+                self._carry_summary.append(f"{p.description()}: {redact_value(value)}")
+        return super().prepareAlgorithm(parameters, context, feedback) if hasattr(super(), "prepareAlgorithm") else True
+
+    def postProcessAlgorithm(self, context, feedback):
+        layers = []
+        for layer_id in list(context.layersToLoadOnCompletion()):
+            details = context.layerToLoadOnCompletionDetails(layer_id)     # the context's own, not the map's copy
+            if details.postProcessor() is not None:
+                continue
+            post = LayerInfo(metadata=self.carried_metadata(), properties=self.carried_properties())
+            LayerInfo.kept = LayerInfo.kept[-20:] + [post]
+            details.setPostProcessor(post)
+            layers.append(layer_id)
+        return {}
+
+    def carried_metadata(self, inputs=None):
+        from ..provenance import merged, step
+        inputs = getattr(self, "_carry_inputs", []) if inputs is None else inputs
+        md = merged(inputs)
+        if not md.title() and not inputs:
+            md.setTitle(self.displayName())
+        return step(md, f"SemanticGIS › {self.group()} › {self.displayName()}", "; ".join(getattr(self, "_carry_summary", [])[:8]), inputs)
+
+    def carried_properties(self):
+        from ..provenance import properties
+        out = {}
+        for l in getattr(self, "_carry_inputs", [])[:1]:
+            out.update({k: v for k, v in properties(l).items() if k in ("leaf", "leaf_title", "dataset", "dataset_page", "attribution", "statbank_table")})
+        return out
+
+    def carry_to(self, layers, context=None, feedback=None, inputs=None):
+        """Give layers this tool added itself the carried metadata, stored in their GeoPackage."""
+        for layer in layers:
+            md = self.carried_metadata(inputs)
+            layer.setMetadata(md)
+            persist(layer, md, feedback)
+
+
+def redact_value(value):
+    from ..provenance import redact
+    text = str(value)
+    return redact(text if len(text) < 120 else text[:117] + "…")

@@ -6,6 +6,7 @@ from qgis.core import (
 
 from .. import statbank
 from .compat import DOUBLE, STRING
+from .post import CarriesMetadata
 
 
 def join_levels():
@@ -42,7 +43,7 @@ def tableinfo_url_of(tid):
     return statbank.tableinfo_url(tid)
 
 
-class StatBankTable(QgsProcessingAlgorithm):
+class StatBankTable(CarriesMetadata, QgsProcessingAlgorithm):
     TABLE, SELECTION, TIME_ROWS, OUTPUT = "TABLE", "SELECTION", "TIME_ROWS", "OUTPUT"
 
     def name(self): return "statbanktable"
@@ -76,6 +77,10 @@ class StatBankTable(QgsProcessingAlgorithm):
         self.addParameter(values)
         self.addParameter(QgsProcessingParameterBoolean(self.TIME_ROWS, "Keep time as rows (one row per area and period)", defaultValue=False))
         self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, "Table", QgsProcessing.TypeVector))
+
+    def _with_step(self, md, summary):
+        from ..provenance import step
+        return step(md, f"SemanticGIS › {self.group()} › {self.displayName()}", summary, abstract=False)
 
     def processAlgorithm(self, parameters, context, feedback):
         tid = statbank.table_id(self.parameterAsString(parameters, self.TABLE, context))
@@ -137,7 +142,8 @@ class StatBankTable(QgsProcessingAlgorithm):
         if described:
             props.update({"area_field": code_field, "area_level_field": level_field, "area_levels": json.dumps(found)})
         LayerInfo.attach(context, dest, name=f"{tid} — {info.title}" + (f" ({', '.join(wide.fixed)})" if wide.fixed else ""),   # not 'Table'
-                         metadata=table_metadata(info, tid, selection), properties=props)
+                         metadata=self._with_step(table_metadata(info, tid, selection), f"{tid} from Danmarks Statistik's StatBank, values {selection or 'the defaults'}"),
+                         properties=props)
         feedback.pushInfo(f"{len(wide.rows)} rows; columns: {', '.join(c.name for c in wide.columns[:8])}{' …' if len(wide.columns) > 8 else ''}. "
                           f"Source: Danmarks Statistik, {tid} (updated {info.updated[:10]}).")
         return {self.OUTPUT: dest}

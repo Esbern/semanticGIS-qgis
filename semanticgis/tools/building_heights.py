@@ -16,6 +16,7 @@ from qgis.core import (
 from .aoi_wkt import DOUBLE_TYPE, INTEGER_TYPE
 from .compat import DOUBLE, INTEGER64, STRING, advanced
 from . import elevation as el
+from .post import CarriesMetadata
 
 HELP = (
     "Gives every building a height above ground, an eave height and a roof type, from a surface model (DSM: the "
@@ -59,7 +60,7 @@ def with_heights(feature, fields, values):
     return out
 
 
-class BuildingHeights(QgsProcessingAlgorithm):
+class BuildingHeights(CarriesMetadata, QgsProcessingAlgorithm):
     BUILDINGS, DSM, DTM, RES, BUFFER, PCT, K, EAVE_PCT, FLAT_RISE, MIN_PX, OUTPUT, OUT_DSM, OUT_DTM, OUT_NDSM = (
         "BUILDINGS", "DSM", "DTM", "RES", "BUFFER", "PCT", "K", "EAVE_PCT", "FLAT_RISE", "MIN_PX", "OUTPUT",
         "OUT_DSM", "OUT_DTM", "OUT_NDSM")

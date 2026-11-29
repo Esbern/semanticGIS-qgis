@@ -12,12 +12,13 @@ from qgis.core import (
 )
 
 from .compat import INTEGER64
+from .post import CarriesMetadata
 
 FID = "fid"
 OLD = "old_fid"
 
 
-class RenumberFid(QgsProcessingAlgorithm):
+class RenumberFid(CarriesMetadata, QgsProcessingAlgorithm):
     def name(self): return "renumberfid"
     def displayName(self): return "Renumber feature ids (fid)"
     def group(self): return "Vector table"

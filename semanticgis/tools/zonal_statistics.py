@@ -17,6 +17,7 @@ from qgis.core import (
 
 from .compat import DOUBLE, INTEGER64, STRING
 from .tabulate_area import legend_from_layer, legend_from_qml, value_label
+from .post import CarriesMetadata
 
 GRIDS = ["The value raster's grid (each value counted once)", "The categorical raster's grid"]
 STATS = ["sum", "mean", "median", "stddev", "min", "max", "range", "q1", "q3", "iqr"]
@@ -87,7 +88,7 @@ def code(value):
     return str(int(value)) if value.is_integer() else str(value)
 
 
-class ZonalStatisticsLegend(QgsProcessingAlgorithm):
+class ZonalStatisticsLegend(CarriesMetadata, QgsProcessingAlgorithm):
     def name(self): return "zonalstatisticslegend"
     def displayName(self): return "Zonal statistics by class (legend labels)"
     def group(self): return "Raster analysis"

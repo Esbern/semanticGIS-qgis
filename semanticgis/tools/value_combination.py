@@ -15,6 +15,7 @@ from qgis.core import (
 
 from .compat import INTEGER64, STRING
 from .flatten_snapshots import FIELD_ANY
+from .post import CarriesMetadata
 
 
 def combination(values, separator=", ", with_counts=False, keep_empty=False):
@@ -38,7 +39,7 @@ def filled(values):
     return sum(1 for v in values if not (v is None or (hasattr(v, "isNull") and v.isNull()) or str(v).strip() in ("", "NULL")))
 
 
-class ValueCombination(QgsProcessingAlgorithm):
+class ValueCombination(CarriesMetadata, QgsProcessingAlgorithm):
     INPUT, FIELDS, NAME, SEPARATOR, COUNTS, EMPTY, NUMBER, OUTPUT = (
         "INPUT", "FIELDS", "FIELD_NAME", "SEPARATOR", "WITH_COUNTS", "KEEP_EMPTY", "ADD_NUMBER", "OUTPUT")
 
