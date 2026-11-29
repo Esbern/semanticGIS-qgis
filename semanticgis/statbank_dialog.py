@@ -3,7 +3,7 @@
 from qgis.core import Qgis, QgsApplication, QgsFeature, QgsField, QgsMessageLog, QgsProject, QgsTask, QgsVectorLayer
 from qgis.PyQt.QtCore import QMetaType, Qt, QTimer
 from qgis.PyQt.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QWidget, QLabel, QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
 )
 
 from . import statbank
@@ -66,6 +66,9 @@ class StatBankDialog(QDialog):
         self.fetch_button = QPushButton("Fetch table"); self.fetch_button.clicked.connect(self.fetch_info)
         row.addWidget(self.table); row.addWidget(self.fetch_button); layout.addLayout(row)
         self.title = QLabel(); self.title.setWordWrap(True); layout.addWidget(self.title)
+        # the levels hiding in the area column (country, regions, municipalities…): one click selects a whole level
+        self.level_box = QWidget(); self.level_row = QHBoxLayout(self.level_box); self.level_row.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.level_box); self.level_box.hide()
         self.tree = QTreeWidget(); self.tree.setHeaderLabels(["Variables and values (tick what you want)"])
         self.tree.itemChanged.connect(self._changed); layout.addWidget(self.tree)
         self.time_rows = QCheckBox("Keep time as rows (one row per area and period) instead of one column per period")
@@ -131,9 +134,13 @@ class StatBankDialog(QDialog):
     def show_info(self, info):
         self.info = info
         self.title.setText(f"<b>{info.id}: {info.title}</b> ({info.unit}; updated {info.updated[:10]})")
-        self.join_codes = [{c["code"] for c in k.get("codes", [])} for k in (getattr(self.catalogue, "join_keys", None) or {}).values()]
+        self.join_levels = statbank.join_levels(getattr(self.catalogue, "join_keys", None))
+        self.join_codes = list(self.join_levels.values())
         sel = info.default_selection(self.join_codes)
         area = info.area(self.join_codes)
+        self.area_var = area
+        self.area_levels = info.levels(area, self.join_levels) if area else []
+        self._fill_levels()
         self.tree.blockSignals(True); self.tree.clear()
         for v in info.variables:
             what = "the map: one row per area" if v is area else "time" if v.time else "leave all unticked for the total" if v.elimination else "tick at least one"
@@ -146,6 +153,35 @@ class StatBankDialog(QDialog):
                 top.addChild(it)
             self.tree.addTopLevelItem(top)
             top.setExpanded(not v.map and len(v.values) <= 12)
+        self.tree.blockSignals(False); self._changed()
+
+    LEVEL_NAMES = {"country": "the whole country", "municipality": "municipalities", "region": "regions", "parish": "parishes",
+                   "postcode-area": "postcode areas", "other": "other areas"}
+
+    def _fill_levels(self):
+        while self.level_row.count():
+            w = self.level_row.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        if len(self.area_levels) < 2:
+            self.level_box.hide(); return
+        self.level_row.addWidget(QLabel(f"{self.area_var.id}: select"))
+        for name, codes in [("all", [c for c, _ in self.area_var.values])] + self.area_levels:
+            b = QPushButton(f"{'all' if name == 'all' else self.LEVEL_NAMES.get(name, name)} ({len(codes)})")
+            b.setToolTip("Only these areas: " + ", ".join(codes[:12]) + (" …" if len(codes) > 12 else ""))
+            b.clicked.connect(lambda _=False, codes=codes: self.select_area(codes))
+            self.level_row.addWidget(b)
+        self.level_row.addStretch(); self.level_box.show()
+
+    def select_area(self, codes):
+        """Tick exactly these codes of the area variable."""
+        want = set(codes)
+        self.tree.blockSignals(True)
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            if top.data(0, CODE) == self.area_var.id:
+                for j in range(top.childCount()):
+                    top.child(j).setCheckState(0, Qt.CheckState.Checked if top.child(j).data(0, CODE) in want else Qt.CheckState.Unchecked)
         self.tree.blockSignals(False); self._changed()
 
     def selection(self):
@@ -174,7 +210,10 @@ class StatBankDialog(QDialog):
         sel, parts = self.selection(), []
         for v in self.info.variables:
             codes = sel.get(v.id)
-            if codes:
+            level = next((n for n, c in getattr(self, "area_levels", []) if v is self.area_var and set(c) == set(codes or [])), None)
+            if codes and level:
+                parts.append(f"{v.id}=@{level}")                 # a whole level: stays right when the codes change
+            elif codes:
                 parts.append(f"{v.id}=" + ("*" if len(codes) == len(v.values) else ",".join(codes)))
             elif v.elimination:
                 parts.append(f"{v.id}=")

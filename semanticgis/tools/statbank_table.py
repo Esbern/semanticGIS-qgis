@@ -8,14 +8,14 @@ from .. import statbank
 from .compat import DOUBLE, STRING
 
 
-def join_codes():
-    """The code sets of the catalogue's join keys, when the SemanticGIS panel has loaded a catalogue."""
+def join_levels():
+    """{level: codes} of the catalogue's join keys (the panel's, else the cached copy): which codes are municipalities,
+    regions, parishes, postcodes."""
     try:
-        from qgis.utils import plugins
-        cat = getattr(getattr(plugins.get("semanticgis"), "dock", None), "catalogue", None)
-        return [{c["code"] for c in k.get("codes", [])} for k in (getattr(cat, "join_keys", None) or {}).values()]
+        from ..joinrun import get_catalogue
+        return statbank.join_levels(getattr(get_catalogue(), "join_keys", None))
     except Exception:
-        return []
+        return {}
 
 
 class StatBankTable(QgsProcessingAlgorithm):
@@ -34,7 +34,9 @@ class StatBankTable(QgsProcessingAlgorithm):
                 "or one column per period), ready for the field calculator and for <i>Join a table to reference units</i>.<br><br>"
                 "<b>Table</b>: a code such as FOLK1A, or a link to the table on statistikbanken.dk.<br>"
                 "<b>Values</b>: what to fetch beyond the defaults, as <code>VARIABLE=code,code</code> separated by semicolons, e.g. "
-                "<code>KØN=1,2; Tid=2025K4,2026K4</code>; <code>*</code> means all values, an empty list leaves the variable out (its total). "
+                "<code>KØN=1,2; Tid=2025K4,2026K4</code>; <code>*</code> means all values, an empty list leaves the variable out (its total); for an area column that mixes levels "
+                "(the country, regions and municipalities in one OMRÅDE) <code>@municipality</code>, <code>@region</code> or "
+                "<code>@country</code> takes one level. "
                 "Defaults: all areas, the latest period, the total for every variable that can be left out, else its first value. "
                 "<b>Choose values…</b> beside the field shows the table's variables and codes to tick.")
 
@@ -63,9 +65,9 @@ class StatBankTable(QgsProcessingAlgorithm):
                 raise QgsProcessingException(f"Danmarks Statistik has no table {tid}: check the code (it is at the top of the table's page "
                                              f"on statistikbanken.dk), or use Choose values… to look it up.") from None
             raise QgsProcessingException(f"Could not fetch {tid} from Danmarks Statistik: {e}") from None
-        codes = join_codes()
+        levels = join_levels(); codes = list(levels.values())
         try:
-            sel = statbank.parse_selection(self.parameterAsString(parameters, self.SELECTION, context), info)
+            sel = statbank.parse_selection(self.parameterAsString(parameters, self.SELECTION, context), info, levels)
         except ValueError as e:
             raise QgsProcessingException(str(e))
         area = info.area(codes)

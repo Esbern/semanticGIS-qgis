@@ -43,7 +43,12 @@ class ValuesWrapper(QgsAbstractProcessingParameterWidgetWrapper):
 
     def choose(self):
         from ..statbank_dialog import StatBankDialog
-        dialog = StatBankDialog(None, None, self.text, picker=True, table=self.table_text())
+        try:
+            from ..joinrun import get_catalogue
+            catalogue = get_catalogue()              # its join keys tell the levels of an area column
+        except Exception:
+            catalogue = None
+        dialog = StatBankDialog(None, catalogue, self.text, picker=True, table=self.table_text())
         if dialog.exec() and dialog.info is not None:
             self.text.setPlainText(dialog.selection_text())
             # the values belong to the table the picker showed: write its code into the Table field

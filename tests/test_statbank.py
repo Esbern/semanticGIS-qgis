@@ -79,6 +79,24 @@ def test_parse_selection():
         except ValueError: pass
 
 
+def test_levels_in_an_area_column():
+    """STRAF11 puts the country, the regions and the municipalities in one OMRÅDE (as PX tables do); the catalogue's join
+    keys tell which is which, and @level selects one."""
+    import json
+    from semanticgis.statbank import join_levels
+    cat = os.environ.get("SEMANTICGIS_CATALOGUE", os.path.expanduser("~/local_dev/SemanticGIS/v2-build/catalogue"))
+    levels = join_levels(json.load(open(os.path.join(cat, "index.v2.json"), encoding="utf-8"))["join_keys"])
+    info = parse_tableinfo(fetch(tableinfo_url("STRAF11")))
+    got = {k: len(c) for k, c in info.levels("OMRÅDE", levels)}
+    assert got["country"] == 1 and got["municipality"] == 99 and got["region"] == 5, got
+    sel = parse_selection("OMRÅDE=@region", info, levels)
+    assert sorted(sel["OMRÅDE"]) == ["081", "082", "083", "084", "085"], sel
+    try: parse_selection("OMRÅDE=@parish", info, levels); assert False
+    except ValueError as e: assert "@municipality" in str(e)
+    kms = parse_tableinfo(fetch(tableinfo_url("KMSTA003")))
+    assert "postcode-area" not in dict(kms.levels("SOGN", levels))        # parish numbers that are also postcodes
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

@@ -74,7 +74,12 @@ def candidates(layer, catalogue, country="DK", field=None, reference=None, task=
     # reference units named by the user: any column that matches some of them (FOLK1A's 5 regions among 105 areas)
     found = detect(use, indexes, min_rate=0.01) if reference else detect(use, indexes)
     # equally good: a column named like a code before a count (INDHOLD 1, 2, 3 are also rode numbers), then sources without a key
-    found.sort(key=lambda c: (-round(c.rate, 2), not code_like(c.field), needs_key(c.source)))
+    # the levels of a column that mixes them (municipalities, then regions) are listed together, under the best of them
+    group = {}
+    for c in found:
+        if c.mixed:
+            group[c.field] = max(group.get(c.field, 0), c.rate)
+    found.sort(key=lambda c: (-round(group.get(c.field, c.rate) if c.mixed else c.rate, 2), not code_like(c.field), not c.mixed, -c.matched, needs_key(c.source)))
     return found, problems, columns
 
 

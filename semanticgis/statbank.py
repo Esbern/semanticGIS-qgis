@@ -60,6 +60,28 @@ class TableInfo:
         named = [v for v in self.variables if not v.time and re.match(r"(?i)(omr|kom|pnr|post|sogn|region|bopomr|landsdel)", v.id)]
         return max(named, key=lambda v: len(v.values)) if named else None
 
+    def levels(self, var, join_levels=None):
+        """The levels hiding in one geographic column (PX tables put the country, the regions and the municipalities in
+        one OMRÅDE): [(level, [codes])] largest first, each code in the level that holds most of the column, from the
+        catalogue's join keys (`join_levels`: {level: codes}); 000 / Hele landet is the country, the rest 'other'.
+        A level needs two codes, and a further level half of its units, so a coincidence is not a level."""
+        v = var if isinstance(var, Variable) else next(x for x in self.variables if x.id == var)
+        num = lambda c: str(int(c)) if str(c).isdigit() else str(c)
+        country = [c for c, t in v.values if c in ("000", "0", "DK", "TOT") or re.match(r"(?i)^(hele landet|danmark|i alt|denmark|all denmark)$", str(t).strip())]
+        rest = [c for c, _ in v.values if c not in country]
+        known = {k: {num(c) for c in codes} for k, codes in (join_levels or {}).items()}
+        ranked = sorted(known, key=lambda k: -sum(1 for c in rest if num(c) in known[k]))
+        units = {k: getattr(codes, "units", 0) or len(codes) for k, codes in (join_levels or {}).items()}
+        out, taken = [], set(country)
+        for k in ranked:
+            codes = [c for c in rest if c not in taken and num(c) in known[k]]
+            # the main level as found; a further level only when the table holds at least half of its units (the 5
+            # regions beside the municipalities), not a few codes that happen to be numbered alike (17 parishes = postcodes)
+            if len(codes) >= 2 and (not out or len(codes) >= 0.5 * units[k]):
+                out.append((k, codes)); taken.update(codes)
+        other = [c for c in rest if c not in taken]
+        return ([("country", country)] if country else []) + out + ([("other", other)] if other else [])
+
     def default_selection(self, join_codes=None):
         """Area: all values; time: the latest; a variable that can be left out: left out (total); others: the first."""
         sel, area = {}, self.area(join_codes)
@@ -105,8 +127,9 @@ def fetch_data(table, selection, lang="da", info=None, timeout=120):
         return json.loads(r.read().decode("utf-8-sig"))
 
 
-def parse_selection(text, info):
-    """'KØN=1,2; Tid=2025K4,2026K4; ALDER=*' -> {variable: [codes]} on top of the defaults; '*' = all values,
+def parse_selection(text, info, join_levels=None):
+    """'KØN=1,2; Tid=2025K4,2026K4; ALDER=*; OMRÅDE=@region' -> {variable: [codes]} on top of the defaults; '*' = all
+    values, '@level' = all codes of a level of a geographic column (@municipality, @region, @country, … see TableInfo.levels),
     an empty value list = left out (the total). Variable ids are matched without regard to case."""
     sel = info.default_selection()
     by = {v.id.casefold(): v for v in info.variables}
@@ -120,7 +143,17 @@ def parse_selection(text, info):
         if v is None:
             raise ValueError(f"{name} is not a variable of {info.id} ({', '.join(x.id for x in info.variables)})")
         known = {c for c, _ in v.values}
-        wanted = [c for c, _ in v.values] if codes == "*" else [c.strip() for c in codes.split(",") if c.strip()]
+        wanted = []
+        for part in ([codes] if codes == "*" else [c.strip() for c in codes.split(",") if c.strip()]):
+            if part == "*":
+                wanted += [c for c, _ in v.values]
+            elif part.startswith("@"):
+                levels = dict(info.levels(v, join_levels))
+                if part[1:] not in levels:
+                    raise ValueError(f"{v.id} has no level {part[1:]} (it has: {', '.join('@' + k for k in levels) or 'none known'})")
+                wanted += levels[part[1:]]
+            else:
+                wanted.append(part)
         bad = [c for c in wanted if c not in known]
         if bad:
             raise ValueError(f"{v.id} has no value {', '.join(bad[:5])}")
@@ -129,6 +162,24 @@ def parse_selection(text, info):
         else:
             sel.pop(v.id, None)
     return sel
+
+
+def join_levels(join_keys):
+    """{level: codes} from the catalogue's join keys (municipality, parish, postcode area, region), aliases included
+    (Danmarks Statistik's region 084 = DAGI's 1084)."""
+    out = {}
+    for k in (join_keys or {}).values():
+        level = str(k.get("unit", "")).split(" (")[0].strip().replace(" ", "-") or "units"
+        codes = k.get("codes", [])
+        out[level] = Level({c["code"] for c in codes} | {a for c in codes for a in c.get("aliases") or []}
+                           | {h["code"] for h in k.get("history", []) if h.get("source") == "dagi"})   # ended parishes are parishes
+        out[level].units = len(codes)
+    return out
+
+
+class Level(set):
+    """The codes of a level, with the number of its units today (aliases and ended codes are extra codes, not units)."""
+    units = 0
 
 
 def fetch(url, timeout=60):
