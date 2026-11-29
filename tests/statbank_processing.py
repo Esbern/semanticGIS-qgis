@@ -18,7 +18,7 @@ alg = QgsApplication.processingRegistry().algorithmById("semanticgis:statbanktab
 expect("the tool is in Data access", (alg is not None, alg and alg.group()), (True, "Data access"))
 r = processing.run("semanticgis:statbanktable", {"TABLE": "https://www.statistikbanken.dk/FOLK1A", "SELECTION": "KØN=1,2", "TIME_ROWS": False, "OUTPUT": "memory:"})
 L = r["OUTPUT"]; names = [f.name() for f in L.fields()]; print("   ", names, L.featureCount())
-expect("municipalities with women and men as columns", (names, L.featureCount() > 100), (["OMRAADE_kode", "OMRAADE", "Maend", "Kvinder"], True))
+expect("municipalities with women and men as columns", (names, L.featureCount() > 100), (["OMRAADE_kode", "OMRAADE", "OMRAADE_level", "Maend", "Kvinder"], True))
 r = processing.run("semanticgis:statbanktable", {"TABLE": "POSTNR1", "SELECTION": "", "TIME_ROWS": False, "OUTPUT": "memory:"})
 L = r["OUTPUT"]; expect("all postcodes (the long selection that gave 404)", (L.featureCount() > 1000, [f.name() for f in L.fields()][-1]), (True, "INDHOLD"))
 try:

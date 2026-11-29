@@ -37,6 +37,8 @@ class TableInfo:
     variables: list
     source: str = "Danmarks Statistik"
     footnote: str = ""
+    description: str = ""
+    documentation: str = ""
 
     def area(self, join_codes=None):
         """The geographic variable: the one the API marks with a map; else the one whose codes are mostly codes of a
@@ -168,18 +170,21 @@ def join_levels(join_keys):
     """{level: codes} from the catalogue's join keys (municipality, parish, postcode area, region), aliases included
     (Danmarks Statistik's region 084 = DAGI's 1084)."""
     out = {}
-    for k in (join_keys or {}).values():
+    for key, k in (join_keys or {}).items():
         level = str(k.get("unit", "")).split(" (")[0].strip().replace(" ", "-") or "units"
         codes = k.get("codes", [])
         out[level] = Level({c["code"] for c in codes} | {a for c in codes for a in c.get("aliases") or []}
                            | {h["code"] for h in k.get("history", []) if h.get("source") == "dagi"})   # ended parishes are parishes
         out[level].units = len(codes)
+        out[level].key = key
     return out
 
 
 class Level(set):
-    """The codes of a level, with the number of its units today (aliases and ended codes are extra codes, not units)."""
+    """The codes of a level, with the number of its units today (aliases and ended codes are extra codes, not units) and
+    the join key whose codes they are (municipality-code, region-code …)."""
     units = 0
+    key = None
 
 
 def fetch(url, timeout=60):
@@ -192,7 +197,9 @@ def parse_tableinfo(d):
     variables = [Variable(id=v["id"], text=v.get("text", v["id"]), values=[(x["id"], x.get("text", x["id"])) for x in v.get("values", [])],
                           elimination=bool(v.get("elimination")), time=bool(v.get("time")), map=v.get("map")) for v in d["variables"]]
     return TableInfo(id=d["id"], title=d.get("text", d["id"]), unit=d.get("unit", ""), updated=d.get("updated", ""), variables=variables,
-                     footnote=(d.get("footnote") or {}).get("text", "") if isinstance(d.get("footnote"), dict) else "")
+                     footnote=(d.get("footnote") or {}).get("text", "") if isinstance(d.get("footnote"), dict) else "",
+                     description=d.get("description", "") or "",
+                     documentation=(d.get("documentation") or {}).get("url", "") if isinstance(d.get("documentation"), dict) else "")
 
 
 def cells(selection, info):
@@ -254,6 +261,24 @@ def read_jsonstat(obj):
         values = list(raw) + [None] * (total - len(raw))
     values = [None if v in ("..", ".", "") else v for v in values]
     return Cube(label=ds.get("label", ""), dims=dims, values=values)
+
+
+def area_description(info, wide, area, join_levels):
+    """What the table holds in its area column, for the layer's metadata and the join tool: (code field, level field,
+    {level: {"key": join key or None, "rows": n}}, {area code: level}); None without an area column."""
+    if area is None:
+        return None
+    code_field = next((n for n, _, d, what in wide.row_fields if d == area.id and what == "code"), None)
+    if code_field is None:
+        return None
+    of = {c: name for name, codes in info.levels(area, join_levels) for c in codes}
+    i = [n for n, _, _, _ in wide.row_fields].index(code_field)
+    counts = {}
+    for row in wide.rows:
+        lv = of.get(row[i], "other")
+        counts[lv] = counts.get(lv, 0) + 1
+    levels = {lv: {"key": getattr((join_levels or {}).get(lv), "key", None), "rows": n} for lv, n in sorted(counts.items(), key=lambda x: -x[1])}
+    return code_field, code_field[: -len("_kode")] + "_level" if code_field.endswith("_kode") else code_field + "_level", levels, of
 
 
 # -- the wide table ---------------------------------------------------------------------------------

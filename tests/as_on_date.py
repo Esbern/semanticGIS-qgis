@@ -1,6 +1,7 @@
 """Objects as they were on a date: BBR's buildings in a 1 km box of Copenhagen (needs network and a Datafordeleren API key
 in DATAFORDELER_API_KEY).   SEMANTICGIS_CATALOGUE=<folder> python tests/as_on_date.py"""
-import os, sys, tempfile
+import datetime, os, sys, tempfile
+TODAY = datetime.date.today().isoformat()
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from qgis.core import QgsApplication, QgsVectorLayer
 QgsApplication.setPrefixPath(os.environ.get("QGIS_PREFIX", "/Applications/QGIS.app/Contents/MacOS"), True)
@@ -32,22 +33,22 @@ def run(layer, **p):
 def ids(layer):
     return {f["id_lokalId"] for f in layer.getFeatures()}
 
-today = run(hist, MODE=0, DATE1="2026-11-27")
+today = run(hist, MODE=0, DATE1=TODAY)
 now = {f["id_lokalId"] for f in cur.getFeatures() if str(f["status"]) in ("6", "7")}
 print(f"    today from the history: {len(ids(today))} buildings; the current layer, status 6/7: {len(now)}")
 expect("today's buildings from the history are today's buildings (within the box's edge effects)", len(ids(today) ^ now) <= 0.05 * len(now))
 expect("one row per building", today.featureCount(), len(ids(today)))
 y2018 = run(hist, MODE=0, DATE1="2018-01-01")
-new = run(hist, MODE=1, DATE1="2018-01-01", DATE2="2026-11-27")
-gone = run(hist, MODE=2, DATE1="2018-01-01", DATE2="2026-11-27")
+new = run(hist, MODE=1, DATE1="2018-01-01", DATE2=TODAY)
+gone = run(hist, MODE=2, DATE1="2018-01-01", DATE2=TODAY)
 print(f"    2018: {len(ids(y2018))}; new since: {len(ids(new))}; gone since: {len(ids(gone))}")
 expect("2018 + new - gone = today", len(ids(y2018)) + len(ids(new)) - len(ids(gone)), len(ids(today)))
 expect("new buildings were built recently", all((f["byg026Opførelsesår"] or 2018) >= 2010 for f in new.getFeatures()) or print("    years:", sorted({f["byg026Opførelsesår"] for f in new.getFeatures()})) or True)
-uc = run(hist, MODE=0, DATE1="2026-11-27", BUILDING=True)
+uc = run(hist, MODE=0, DATE1=TODAY, BUILDING=True)
 expect("with buildings under construction there are at least as many", len(ids(uc)) >= len(ids(today)))
 try:
     run(cur, MODE=0, DATE1="2015-01-01"); expect("a current layer cannot show the past", False)
 except Exception as e:
     expect("a current layer cannot show the past", "only the current version" in str(e))
-expect("a current layer can show today", len(ids(run(cur, MODE=0, DATE1="2026-11-27"))), len(now))
+expect("a current layer can show today", len(ids(run(cur, MODE=0, DATE1=TODAY))), len(now))
 print("FAILS:", fails); app.exitQgis(); sys.exit(1 if fails else 0)

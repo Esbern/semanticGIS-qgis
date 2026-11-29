@@ -1,6 +1,7 @@
 """Import a table from Danmarks Statistik's StatBank: the same as the panel's dialog, as a Processing tool (models, batch)."""
 from qgis.core import (
     QgsFeature, QgsFeatureSink, QgsField, QgsFields, QgsProcessing, QgsProcessingAlgorithm, QgsProcessingException,
+    QgsProcessingLayerPostProcessorInterface,
     QgsProcessingParameterBoolean, QgsProcessingParameterFeatureSink, QgsProcessingParameterString, QgsWkbTypes,
 )
 
@@ -16,6 +17,55 @@ def join_levels():
         return statbank.join_levels(getattr(get_catalogue(), "join_keys", None))
     except Exception:
         return {}
+
+
+class TableMetadata(QgsProcessingLayerPostProcessorInterface):
+    """The table's description from the API in the layer's metadata, and what its area column holds as custom properties
+    (semanticgis/area_field, area_level_field, area_levels): the join tool reads them before it guesses."""
+    instance = None
+
+    def __init__(self, info, tid, selection, described):
+        super().__init__()
+        self.info, self.tid, self.selection, self.described = info, tid, selection, described
+
+    def postProcessLayer(self, layer, context, feedback):
+        import json
+        from qgis.core import QgsAbstractMetadataBase, QgsLayerMetadata
+        from ..layers import PROPERTY_PREFIX
+        info = self.info
+        md = QgsLayerMetadata()
+        md.setIdentifier(f"statbank:{self.tid}")
+        md.setTitle(f"{self.tid}: {info.title}")
+        md.setAbstract("\n\n".join(x for x in (info.description, f"Unit: {info.unit}. Updated {info.updated[:10]}.",
+                                                  f"Values fetched: {self.selection or 'the defaults'}.", info.footnote) if x))
+        md.setType("dataset"); md.setLanguage("da")
+        md.setKeywords({"StatBank": [self.tid, info.source] + [v.id for v in info.variables]})
+        md.setRights([f"Kilde: {info.source}, {self.tid}"])
+        md.setLicenses(["Danmarks Statistik: free to use with the source given (Kilde: Danmarks Statistik)"])
+        for name, url in (("statistikbanken.dk", f"https://www.statistikbanken.dk/{self.tid}"), ("Documentation", info.documentation),
+                          ("API description", tableinfo_url_of(self.tid))):
+            if url:
+                link = QgsAbstractMetadataBase.Link(name, "WWW:LINK", url)
+                md.addLink(link)
+        layer.setMetadata(md)
+        if getattr(self, "name", None):
+            layer.setName(self.name)
+        props = {"statbank_table": self.tid, "statbank_title": info.title, "statbank_unit": info.unit, "statbank_updated": info.updated,
+                 "statbank_selection": self.selection, "attribution": f"Kilde: {info.source}, {self.tid}"}
+        if self.described:
+            code_field, level_field, found, _ = self.described
+            props.update({"area_field": code_field, "area_level_field": level_field, "area_levels": json.dumps(found)})
+        for key, value in props.items():
+            layer.setCustomProperty(PROPERTY_PREFIX + key, value)
+
+    @classmethod
+    def create(cls, *args):
+        cls.instance = cls(*args)          # Processing keeps no reference: the class does
+        return cls.instance
+
+
+def tableinfo_url_of(tid):
+    return statbank.tableinfo_url(tid)
 
 
 class StatBankTable(QgsProcessingAlgorithm):
@@ -83,17 +133,34 @@ class StatBankTable(QgsProcessingAlgorithm):
         rows = [area.id] if area else [next(v.id for v in info.variables if not v.time)]
         wide = statbank.pivot(statbank.read_jsonstat(statbank.fetch_data(tid, sel, info=info)), rows,
                               time_as_rows=self.parameterAsBool(parameters, self.TIME_ROWS, context))
+        described = statbank.area_description(info, wide, area, levels)
         fields = QgsFields()
         for name, alias, _, _ in wide.row_fields:
             fields.append(QgsField(name, STRING, comment=alias))
+        if described:                       # the level of each row: the join reads it, and it survives a save to file
+            code_field, level_field, found, of = described
+            fields.append(QgsField(level_field, STRING, comment=f"Level of {area.id}: " + ", ".join(found)))
+            ci = [n for n, _, _, _ in wide.row_fields].index(code_field)
         for c in wide.columns:
             fields.append(QgsField(c.name, DOUBLE, comment=c.alias))
         sink, dest = self.parameterAsSink(parameters, self.OUTPUT, context, fields, QgsWkbTypes.NoGeometry)
         k = len(wide.row_fields)
         for row in wide.rows:
             f = QgsFeature(fields)
-            f.setAttributes([None if v is None else (float(v) if i >= k else v) for i, v in enumerate(row)])
+            values = [None if v is None else (float(v) if i >= k else v) for i, v in enumerate(row)]
+            if described:
+                values = values[:k] + [of.get(row[ci], "other")] + values[k:]
+            f.setAttributes(values)
             sink.addFeature(f, QgsFeatureSink.FastInsert)
+        if described:
+            feedback.pushInfo(f"{area.id} holds: " + ", ".join(f"{lv} ({x['rows']} rows)" for lv, x in found.items())
+                              + f"; each row's level is in {level_field}, which the join reads.")
+        if context.willLoadLayerOnCompletion(dest):
+            details = context.layerToLoadOnCompletionDetails(dest)
+            details.name = f"{tid} — {info.title}" + (f" ({', '.join(wide.fixed)})" if wide.fixed else "")   # not 'Table'
+            post = TableMetadata.create(info, tid, self.parameterAsString(parameters, self.SELECTION, context), described)
+            post.name = details.name
+            details.setPostProcessor(post)
         feedback.pushInfo(f"{len(wide.rows)} rows; columns: {', '.join(c.name for c in wide.columns[:8])}{' …' if len(wide.columns) > 8 else ''}. "
                           f"Source: Danmarks Statistik, {tid} (updated {info.updated[:10]}).")
         return {self.OUTPUT: dest}

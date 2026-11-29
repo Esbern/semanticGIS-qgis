@@ -54,7 +54,7 @@ class DetectDialog(QDialog):
         from .. import joinrun
         self.found, self.columns = found[:10], columns
         for c in self.found:
-            self.list.addItem(c.describe() + (" — needs your Datafordeleren API key" if joinrun.needs_key(c.source) else ""))
+            self.list.addItem((f"[{c.level_name}, as the table says] " if getattr(c, "from_table", False) else "") + c.describe() + (" — needs your Datafordeleren API key" if joinrun.needs_key(c.source) else ""))
         self.status.setText(("Choose the join:" if self.found else "No column of this table matches reference units.")
                             + "".join(f"\n{p}" for p in problems))
         if self.found:
@@ -123,6 +123,9 @@ class DetectWrapper(QgsAbstractProcessingParameterWidgetWrapper):
             ref = self.others.get("REFERENCE")
             if ref is not None:
                 ref.setParameterValue(joinrun.source_key(c.source), QgsProcessingContext())
+            lv = self.others.get("LEVEL")
+            if lv is not None:
+                lv.setParameterValue(getattr(c, "level_name", "") or "", QgsProcessingContext())
 
     def setWidgetValue(self, value, context):
         self.text.setText("" if value is None else str(value))

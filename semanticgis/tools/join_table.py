@@ -36,8 +36,8 @@ class TemporalLayer(QgsProcessingLayerPostProcessorInterface):
 
 
 class JoinTable(QgsProcessingAlgorithm):
-    INPUT, FIELD, REFERENCE, WHEN, DATE, PERIOD, DETAILED, COUNTRY, OUTPUT = (
-        "INPUT", "FIELD", "REFERENCE", "WHEN", "DATE", "PERIOD", "DETAILED", "COUNTRY", "OUTPUT")
+    INPUT, FIELD, REFERENCE, LEVEL, WHEN, DATE, PERIOD, DETAILED, COUNTRY, OUTPUT = (
+        "INPUT", "FIELD", "REFERENCE", "LEVEL", "WHEN", "DATE", "PERIOD", "DETAILED", "COUNTRY", "OUTPUT")
 
     def name(self): return "jointable"
     def displayName(self): return "Join a table to reference units"
@@ -50,7 +50,9 @@ class JoinTable(QgsProcessingAlgorithm):
         return ("Gives a table that carries unit codes or names (e.g. a StatBank table per municipality or parish, or a table per "
                 "NUTS region) the geometry of those units. The join is found from the values: codes in any format (101, 0101, "
                 "'101 København', DK_101) and names as a last resort; <b>Detect…</b> beside <i>Join column</i> shows the candidates "
-                "and fills in the one you choose. Left empty, the best match is used and the others are listed in the log.<br><br>"
+                "and fills in the one you choose. Left empty, the best match is used and the others are listed in the log. A table from "
+                "<i>Import a table from Danmarks Statistik</i> says which rows are municipalities, regions, … (its <i>…_level</i> "
+                "column): then nothing is guessed, and <b>Level</b> chooses one when there are several.<br><br>"
                 "<b>Units as they were</b> (municipalities, parishes, postcodes, regions: DAGI's history on Datafordeleren since "
                 "January 2018, with your API key): the units valid today, on a date, or each row at its own period (time kept as "
                 "rows; the layer then steps with the temporal controller). Parishes are merged often: a table from 2019 needs the "
@@ -67,6 +69,7 @@ class JoinTable(QgsProcessingAlgorithm):
             pass
         self.addParameter(field)
         self.addParameter(QgsProcessingParameterString(self.REFERENCE, "Reference units (empty: detected; e.g. parish-code, municipality-code)", optional=True))
+        self.addParameter(QgsProcessingParameterString(self.LEVEL, "Level (when the table names the levels of its area column, e.g. region; empty: the largest)", optional=True))
         self.addParameter(QgsProcessingParameterEnum(self.WHEN, "Units as they were", options=WHEN_LABELS, defaultValue=0))
         self.addParameter(QgsProcessingParameterDateTime(self.DATE, "Date (for 'on a date'; empty: today)", type=QgsProcessingParameterDateTime.Type.Date, optional=True))
         self.addParameter(QgsProcessingParameterField(self.PERIOD, "Period column (for 'each row'; empty: detected, e.g. Tid_kode)", parentLayerParameterName=self.INPUT, optional=True))
@@ -76,6 +79,7 @@ class JoinTable(QgsProcessingAlgorithm):
 
     def processAlgorithm(self, parameters, context, feedback):
         from .. import joinrun
+        from ..joiner import table_columns
         layer = self.parameterAsVectorLayer(parameters, self.INPUT, context)
         if layer is None:
             raise QgsProcessingException("Choose a table.")
@@ -86,7 +90,8 @@ class JoinTable(QgsProcessingAlgorithm):
         try:
             catalogue = joinrun.get_catalogue()
             feedback.pushInfo("Reading the reference units…")
-            found, problems, columns = joinrun.candidates(layer, catalogue, self.parameterAsString(parameters, self.COUNTRY, context).strip().upper() or "DK", field, reference)
+            found, problems, columns = joinrun.candidates(layer, catalogue, self.parameterAsString(parameters, self.COUNTRY, context).strip().upper() or "DK",
+                                                          field, reference, level=self.parameterAsString(parameters, self.LEVEL, context).strip() or None)
         except (RuntimeError, ValueError) as e:
             raise QgsProcessingException(str(e))
         for p in problems:
@@ -94,6 +99,10 @@ class JoinTable(QgsProcessingAlgorithm):
         if not found:
             raise QgsProcessingException("No column of the table matches reference units" + (f" ({field})" if field else "") + (f" of {reference}" if reference else "") + ".")
         c = found[0]
+        if getattr(c, "from_table", False):
+            feedback.pushInfo(f"The table names the levels of {c.field}: " + ", ".join(f"{x.level_name} ({x.table.featureCount()} rows)" for x in found)
+                              + f". Joining {c.level_name}" + (f"; for another, set Level (e.g. {found[1].level_name})." if len(found) > 1 else "."))
+            columns = table_columns(c.table)
         feedback.pushInfo("Join: " + c.describe() + (" — needs your Datafordeleren API key" if joinrun.needs_key(c.source) else ""))
         for other in found[1:6]:
             feedback.pushInfo("   also possible: " + other.describe())
@@ -111,7 +120,7 @@ class JoinTable(QgsProcessingAlgorithm):
             feedback.setProgress(100 * i / max(n, 1))
             return feedback.isCanceled()
         try:
-            joined, matched, unmatched, (used, label, pfield) = joinrun.run(layer, c, columns, when, day, period,
+            joined, matched, unmatched, (used, label, pfield) = joinrun.run(getattr(c, "table", None) or layer, c, columns, when, day, period,
                                                                            self.parameterAsBool(parameters, self.DETAILED, context), progress, feedback.pushInfo)
         except (RuntimeError, ValueError) as e:
             raise QgsProcessingException(str(e))
@@ -119,6 +128,8 @@ class JoinTable(QgsProcessingAlgorithm):
         for f in joined.getFeatures():
             sink.addFeature(f, QgsFeatureSink.FastInsert)
         feedback.pushInfo(f"{matched} rows joined to {c.source.unit} {label}" + (f"; unmatched: {', '.join(unmatched[:10])}" if unmatched else ""))
+        if context.willLoadLayerOnCompletion(dest):
+            context.layerToLoadOnCompletionDetails(dest).name = joined.name()      # e.g. "STRAF11 — … — region full detail"
         if pfield and context.willLoadLayerOnCompletion(dest):
             names = joined.fields().names()
             start = next(n for n in names if n.endswith("period_from")); end = next(n for n in names if n.endswith("period_to"))

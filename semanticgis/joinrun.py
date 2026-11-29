@@ -64,9 +64,78 @@ def needs_key(source):
     return not KEYS.has_key(source.wfs.get("access", "datafordeler"))
 
 
-def candidates(layer, catalogue, country="DK", field=None, reference=None, task=None):
-    """(candidates best first, problems, columns). `field` / `reference` restrict the detection to one column / source."""
+def hints(layer, catalogue):
+    """What the table says about its area column, before anything is guessed: the StatBank tool's layer properties
+    (area_field, area_level_field, area_levels), else a column of levels (<area>_level with municipality, region, …
+    — a table saved to a file keeps it). {"code_field", "level_field", "levels": {level: {"key", "rows"}}} or None."""
+    import json
+    from .layers import PROPERTY_PREFIX
+    from .statbank import join_levels
+    names = layer.fields().names()
+    known = join_levels(getattr(catalogue, "join_keys", None))
+    code_field, level_field = layer.customProperty(PROPERTY_PREFIX + "area_field"), layer.customProperty(PROPERTY_PREFIX + "area_level_field")
+    if not (code_field in names and level_field in names):
+        allowed = set(known) | {"country", "other"}
+        level_field = next((n for n in names if n.lower().endswith("_level") and
+                            {str(v) for v in layer.uniqueValues(names.index(n)) if v not in (None, "")} <= allowed), None)
+        if level_field is None:
+            return None
+        base = level_field[: -len("_level")]
+        code_field = next((n for n in (base + "_kode", base + "_code", base) if n in names and n != level_field), None)
+        if code_field is None:
+            return None
+    counts = {}
+    for f in layer.getFeatures():
+        lv = f[level_field]
+        if lv not in (None, ""):
+            counts[str(lv)] = counts.get(str(lv), 0) + 1
+    levels = {lv: {"key": getattr(known.get(lv), "key", None), "rows": n} for lv, n in sorted(counts.items(), key=lambda x: -x[1])}
+    return {"code_field": code_field, "level_field": level_field, "levels": levels}
+
+
+def level_rows(layer, level_field, level):
+    """The rows of one level, as a table of their own (the same name)."""
+    from qgis.core import QgsFeatureRequest
+    expr = f'"{level_field}" = \'{level}\''
+    sub = layer.materialize(QgsFeatureRequest().setFilterExpression(expr))
+    sub.setName(layer.name())
+    return sub
+
+
+def from_hints(layer, catalogue, h, level=None, country="DK", task=None):
+    """One candidate per level the table names (its rows only), the largest level first; [] when none joins."""
     from .join_dialog import load_indexes
+    out = []
+    for lv, x in h["levels"].items():
+        if not x.get("key") or (level and lv != level):
+            continue
+        try:
+            source = find_source(catalogue, x["key"])
+        except ValueError:
+            continue
+        sub = level_rows(layer, h["level_field"], lv)
+        indexes, _ = load_indexes([source], country, task)
+        found = detect({h["code_field"]: table_columns(sub).get(h["code_field"], [])}, indexes, min_rate=0.01)
+        if found:
+            c = found[0]
+            c.table, c.level_name, c.from_table = sub, lv, True
+            out.append(c)
+    return out
+
+
+def candidates(layer, catalogue, country="DK", field=None, reference=None, task=None, level=None):
+    """(candidates best first, problems, columns). What the table says of its area column comes first (hints); else, or
+    when it names nothing that joins, the join is guessed. `field` / `reference` / `level` restrict it."""
+    from .join_dialog import load_indexes
+    h = hints(layer, catalogue)
+    if h and (not field or field == h["code_field"]):
+        if reference and not level:                  # the reference units name a level: municipality-code -> municipality
+            level = next((lv for lv, x in h["levels"].items() if x.get("key") == reference or lv == reference), None)
+        found = from_hints(layer, catalogue, h, level, country, task)
+        if found:
+            return found, [], table_columns(layer)
+    if level:
+        raise ValueError(f"The table does not say which rows are {level}: leave Level empty, or give the Join column and Reference units.")
     columns = table_columns(layer)
     use = {field: columns.get(field, [])} if field else columns
     sources = [find_source(catalogue, reference)] if reference else list(catalogue.references)
