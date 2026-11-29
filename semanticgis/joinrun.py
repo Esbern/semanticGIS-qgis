@@ -71,7 +71,8 @@ def candidates(layer, catalogue, country="DK", field=None, reference=None, task=
     use = {field: columns.get(field, [])} if field else columns
     sources = [find_source(catalogue, reference)] if reference else list(catalogue.references)
     indexes, problems = load_indexes(sources, country, task)
-    found = detect(use, indexes)
+    # reference units named by the user: any column that matches some of them (FOLK1A's 5 regions among 105 areas)
+    found = detect(use, indexes, min_rate=0.01) if reference else detect(use, indexes)
     # equally good: a column named like a code before a count (INDHOLD 1, 2, 3 are also rode numbers), then sources without a key
     found.sort(key=lambda c: (-round(c.rate, 2), not code_like(c.field), needs_key(c.source)))
     return found, problems, columns

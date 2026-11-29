@@ -106,6 +106,19 @@ def test_municipality_tables_are_not_offered_as_roder():
     assert [c.source.label for c in found] == ["LAU"]
 
 
+def test_region_codes_of_danmarks_statistik():
+    """StatBank writes the regions 081–085, DAGI 1081–1085: aliases on DAGI's codes join them; a real code wins."""
+    regions = KeyIndex(Source("regions"), [RefUnit(f"108{i}", f"Region {i}", aliases=(f"08{i}",)) for i in range(1, 6)] + [RefUnit("1086", "Region Østdanmark")])
+    found = detect({"OMRAADE_kode": ["081", "082", "083", "084", "085"]}, [regions])
+    assert found and found[0].rate == 1.0 and found[0].lookup("084").id == "1084" and found[0].lookup("1084").id == "1084"
+    clash = KeyIndex(Source("x"), [RefUnit("84", "a real 84"), RefUnit("1084", "Hovedstaden", aliases=("084",))])
+    assert clash.lookup("084", "id").name == "a real 84"
+    # FOLK1A mixes the regions with the municipalities in one column: both are offered, each joins its own rows
+    munis = KeyIndex(Source("municipalities"), [RefUnit(f"0{k}", f"Kommune {k}") for k in (101, 147, 151, 153, 155, 157, 159, 161, 751, 851)])
+    found = detect({"OMRAADE_kode": ["000", "084", "085", "081", "101", "147", "151", "153", "155", "157", "159", "161", "751", "851"]}, [regions, munis])
+    assert {c.source.label for c in found} == {"regions", "municipalities"}, [c.describe() for c in found]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

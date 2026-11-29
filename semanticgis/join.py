@@ -56,6 +56,7 @@ class RefUnit:
     country: str | None = None
     level: int | None = None
     bbox: tuple | None = None   # (minx, miny, maxx, maxy) in the source CRS
+    aliases: tuple = ()         # the same code in another notation (Danmarks Statistik's region 084 = DAGI's 1084)
 
 
 class KeyIndex:
@@ -72,6 +73,9 @@ class KeyIndex:
             key = norm_id(unit.id)
             if key:
                 self.by_id[key] = unit
+        for unit in units:                 # after the codes themselves, so a real code always wins over an alias
+            for alias in unit.aliases:
+                self.by_id.setdefault(norm_id(alias), unit)
             # "DK_671" -> national code "671", only within the chosen country (codes repeat across countries).
             if "_" in unit.id and (self.country is None or (unit.country or "").upper() == self.country):
                 national = norm_id(unit.id.split("_", 1)[1])
@@ -229,7 +233,7 @@ def explain(candidate, values, limit=4):
         notes.append(f"{len(old)} codes are of units ({source.unit}) that existed only earlier, e.g. {examples}: today's units have no "
                      f"geometry for them (the table may be from before the reform of 2007).")
     if getattr(source, "join_key", None) == "region-code":
-        codes = {norm_id(v) for v in values}
+        codes = {norm_id(v) for v in values} | {u.id for u in (candidate.lookup(v) for v in values if v not in (None, "")) if u}
         for change in getattr(source, "changes", None) or []:
             if codes & {"1084", "1085", "1086"}:
                 notes.append(f"From {change['date']}: {change['what']}." + (" Region 1086 has no geometry on Datafordeleren before then." if "1086" in codes else ""))

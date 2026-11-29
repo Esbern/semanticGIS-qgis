@@ -193,7 +193,7 @@ def columns_of(dataset, service):
 def _units(key, reference):
     """Today's units; with a source of units by date (DAGI's history), also the codes that ended since it begins."""
     from .join import RefUnit
-    units = [RefUnit(c["code"], c.get("name")) for c in key.get("codes", [])]
+    units = [RefUnit(c["code"], c.get("name"), aliases=tuple(c.get("aliases") or ())) for c in key.get("codes", [])]
     if reference.get("graphql"):
         have = {u.id for u in units}
         units += [RefUnit(h["code"], h.get("name")) for h in key.get("history", []) if h.get("source") == "dagi" and h["code"] not in have]
