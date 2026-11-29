@@ -69,4 +69,28 @@ expect("an HTML report", "<h1>How" in open(html, encoding="utf-8").read())
 alone = QgsVectorLayer("Point?crs=EPSG:25832", "drawn by hand", "memory"); QgsProject.instance().addMapLayer(alone)
 r = processing.run("semanticgis:documentworkflow", {"INPUT": alone, "REPORT": out, "WRITE_METADATA": True})
 expect("a layer no tool made is said to be so", "No Processing tool in the history made this layer" in open(out, encoding="utf-8").read())
+# the report as HTML (the default) and PDF, and False / 0 shown as values
+pdf = os.path.join(tempfile.mkdtemp(), "workflow.pdf")
+processing.run("semanticgis:documentworkflow", {"INPUT": ren, "REPORT": pdf, "WRITE_METADATA": False})
+expect("a PDF report", open(pdf, "rb").read(5), b"%PDF-")
+alg = QgsApplication.processingRegistry().algorithmById("semanticgis:documentworkflow")
+expect("HTML is the default report", alg.parameterDefinition("REPORT").defaultFileExtension(), "html")
+# a layer QGIS's own tools made has no metadata of its own: the workflow gives it a title and a summary
+expect("the result got a summary", ren.metadata().abstract().startswith("Made in 2 steps") or "Made with SemanticGIS" in ren.metadata().abstract())
+
+# 'Make permanent': QGIS writes the temporary layer to a GeoPackage and switches its source to it
+from qgis.core import QgsVectorFileWriter
+from semanticgis.provenance import MetadataKeeper
+keeper = MetadataKeeper(QgsProject.instance())
+tmp = QgsVectorLayer("Point?crs=EPSG:25832&field=a:string", "temporary", "memory"); QgsProject.instance().addMapLayer(tmp)
+m = tmp.metadata(); m.setTitle("Kept"); m.setHistory(["step one"]); tmp.setMetadata(m)
+gpkg = os.path.join(tempfile.mkdtemp(), "permanent.gpkg")
+o = QgsVectorFileWriter.SaveVectorOptions(); o.driverName = "GPKG"; o.layerName = "permanent"
+QgsVectorFileWriter.writeAsVectorFormatV3(tmp, gpkg, QgsProject.instance().transformContext(), o)
+from qgis.core import QgsDataProvider
+tmp.setDataSource(f"{gpkg}|layername=permanent", "temporary", "ogr", QgsDataProvider.ProviderOptions())
+app.processEvents()
+again = QgsVectorLayer(f"{gpkg}|layername=permanent", "opened again", "ogr")
+expect("Make permanent: the metadata is in the GeoPackage", (again.metadata().title(), list(again.metadata().history())), ("Kept", ["step one"]))
+keeper.stop()
 print("FAILS:", fails); sys.stdout.flush(); os._exit(1 if fails else 0)

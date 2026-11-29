@@ -37,6 +37,12 @@ class SemanticGisPlugin:
 
     def initGui(self):
         self.initProcessing()
+        try:   # 'Make permanent' keeps a layer's metadata in its GeoPackage
+            from .provenance import MetadataKeeper
+            self.metadata_keeper = MetadataKeeper(QgsProject.instance())
+        except Exception as error:
+            self.metadata_keeper = None
+            QgsMessageLog.logMessage(f"Could not watch layer metadata: {error}", "SemanticGIS", Qgis.MessageLevel.Warning)
         self.network_fix = network.install()
         try:   # roots Datafordeleren and Dataforsyningen need, if QGIS does not trust them (SSL errors)
             certificates.ensure_roots()
@@ -124,6 +130,9 @@ class SemanticGisPlugin:
             statbank_values.unregister()
             join_detect.unregister()
         KEYS.uninstall()
+        if getattr(self, "metadata_keeper", None) is not None:
+            self.metadata_keeper.stop()
+            self.metadata_keeper = None
         try:
             QgsProject.instance().readProject.disconnect(self._project_read)
         except (TypeError, RuntimeError):

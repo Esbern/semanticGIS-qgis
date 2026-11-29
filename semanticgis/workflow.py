@@ -44,6 +44,9 @@ def keys_of(value):
         return out
     out.add(text)
     out.add(text.split("|")[0])
+    url, name = re.search(r"url='([^']+)'", text), re.search(r"(?:typename|layers)='([^']+)'", text)
+    if url and name:                         # a service layer, whatever the order of its settings
+        out.add("ogc:" + redact(url.group(1)).split("?")[0].rstrip("/").lower() + "|" + name.group(1).lower())
     m = UID.search(text)
     if m:
         out.add("uid:" + m.group(1).lower())
@@ -60,7 +63,13 @@ class Origin:
 
     @property
     def name(self):
-        return self.layer.name() if self.layer is not None else os.path.basename(self.ref.split("|")[0]) or self.ref[:60]
+        if self.layer is not None:
+            return self.layer.name()
+        name = re.search(r"(?:typename|layers)='([^']+)'", self.ref)
+        if name:                                      # a service layer: its layer name, not the whole address
+            kind = re.match(r"\s*(\w+)", self.ref)
+            return f"{name.group(1)} ({kind.group(1).upper() if kind and kind.group(1).upper() in ('WFS', 'WMS', 'WMTS', 'WCS') else 'service'})"
+        return os.path.basename(self.ref.split("|")[0]) or self.ref[:60]
 
 
 @dataclass
@@ -185,7 +194,7 @@ def flatten(node):
 # -- the report -----------------------------------------------------------------------------------------
 
 def _short(value, width=90):
-    text = redact(value)
+    text = redact("" if value is None else str(value))
     return text if len(text) <= width else text[: width - 1] + "…"
 
 
@@ -226,12 +235,16 @@ def report(layer, node, history_count):
     out += ["## Where it started", ""]
     for o in origins:
         out += describe_origin(o) + [""]
+    for i, st in enumerate(steps, 1):
+        if not st.sources:                    # fetched or made by the tool itself (a StatBank table, a grid, a download)
+            what = ", ".join(f"{k} {_short(v, 60)}" for k, v in st.inputs.items() if k not in st.results and v not in (None, "", []) and k in ("TABLE", "URL", "DATASET", "SOURCE", "SELECTION", "EXTENT", "AREA"))
+            out += [f"**{st.title}** (step {i})" + (f": {what}" if what else ""), "- fetched or made by the tool itself; its result's metadata says more", ""]
     if steps:
         out += ["## The steps", ""]
         for i, s in enumerate(steps, 1):
             out.append(f"{i}. **{s.title}** ({s.when:%Y-%m-%d %H:%M}, `{s.algorithm}`)")
             for k, v in s.inputs.items():
-                if v not in (None, "", []) and k not in s.results:
+                if v is not None and v != "" and v != [] and k not in s.results:
                     out.append(f"   - {k}: {_short(v, 110)}")
             out.append("   - made: " + ", ".join(f"{k} → {_short(v, 60)}" for k, v in s.results.items()))
         out += ["", "## To run it again", "", "Each step as the Python command QGIS recorded (paste in the Python console; "
@@ -269,10 +282,27 @@ def to_html(markdown):
     return "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Workflow</title></head><body style='font-family:sans-serif;max-width:60em'>" + "\n".join(body) + "</body></html>"
 
 
+def to_pdf(markdown, path):
+    """The report as a PDF (Qt's own text layout: no other program needed). Main thread."""
+    from qgis.PyQt.QtGui import QPageSize, QPdfWriter, QTextDocument
+    from qgis.PyQt.QtCore import QMarginsF
+    doc = QTextDocument()
+    doc.setHtml(to_html(markdown))
+    writer = QPdfWriter(path)
+    writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+    writer.setPageMargins(QMarginsF(15, 15, 15, 15))
+    writer.setResolution(150)
+    writer.setTitle("Workflow")
+    doc.setPageSize(writer.pageLayout().paintRectPixels(writer.resolution()).size().toSizeF())
+    doc.print(writer)
+    return path
+
+
 def history_lines(node):
     """The steps as lines for the layer's metadata history."""
     steps, origins = flatten(node)
     lines = [f"Started from: {o.name}" + (f" ({o.layer.metadata().title()})" if o.layer is not None and o.layer.metadata().title() else "") for o in origins]
+    lines += [f"Started from: {s.title} ({', '.join(f'{k}={_short(v, 40)}' for k, v in s.inputs.items() if k in ('TABLE', 'URL', 'SELECTION'))})" for s in steps if not s.sources]
     lines += [f"{s.when:%Y-%m-%d %H:%M} {s.title}: " + ", ".join(f"{k}={_short(v, 40)}" for k, v in s.inputs.items() if v not in (None, "", [])
                                                                   and k not in s.results and not isinstance(v, (dict, list)))[:300] for s in steps]
     return lines

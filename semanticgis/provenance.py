@@ -128,3 +128,53 @@ def properties(layer):
         if key.startswith(PROPERTY_PREFIX):
             out[key[len(PROPERTY_PREFIX):]] = layer.customProperty(key)
     return out
+
+
+class MetadataKeeper:
+    """'Make permanent' (a temporary layer saved to a file) keeps no metadata in the file: when a memory layer's source
+    becomes a GeoPackage, its metadata is written into it (and put back on the layer if the switch emptied it)."""
+
+    def __init__(self, project):
+        self.project, self.cache = project, {}           # layer id -> (provider, metadata)
+        project.layersAdded.connect(self._added)
+        self._added(list(project.mapLayers().values()))
+
+    def stop(self):
+        try:
+            self.project.layersAdded.disconnect(self._added)
+        except (TypeError, RuntimeError):
+            pass
+        self.cache.clear()
+
+    def _added(self, layers):
+        for layer in layers:
+            if layer.id() in self.cache:
+                continue
+            self._remember(layer)
+            layer.metadataChanged.connect(lambda l=layer: self._remember(l))
+            layer.dataSourceChanged.connect(lambda l=layer: self._moved(l))
+
+    def _remember(self, layer):
+        try:
+            md = layer.metadata()
+            has = bool(md.title() or md.abstract() or md.history() or md.links())
+            old = self.cache.get(layer.id())
+            provider = old[0] if old else layer.providerType()     # the provider changes only in _moved (the switch also signals metadata)
+            self.cache[layer.id()] = (provider, md.clone() if has and hasattr(md, "clone") else (QgsLayerMetadata(md) if has else (old[1] if old else None)))
+        except RuntimeError:                                # the layer is gone
+            self.cache.pop(getattr(layer, "id", lambda: None)(), None)
+
+    def _moved(self, layer):
+        try:
+            before = self.cache.get(layer.id())
+            if not before or before[0] != "memory" or layer.providerType() != "ogr" or before[1] is None:
+                self.cache.pop(layer.id(), None); self._remember(layer); return
+            md = layer.metadata()
+            if not (md.title() or md.abstract() or md.history()):
+                md = before[1]
+                layer.setMetadata(md)
+            from .tools.post import persist
+            persist(layer, md)
+            self.cache.pop(layer.id(), None); self._remember(layer)
+        except RuntimeError:
+            pass

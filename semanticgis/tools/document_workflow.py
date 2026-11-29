@@ -23,14 +23,15 @@ class DocumentWorkflow(QgsProcessingAlgorithm):
                 "Processing history, with their settings and the Python command that runs each again; and the layers it started "
                 "from, with their metadata (title, publisher, licence, rights and links to the SemanticGIS site, filled in when "
                 "they were loaded from the SemanticGIS panel or made by its tools).<br><br>"
-                "The report is written as Markdown (.md) or HTML (.html); the steps also go into the layer's metadata (History), "
+                "The report is written as HTML (opens in any browser), PDF or Markdown (.md), by the file name's ending; the steps also go into the layer's metadata (History), "
                 "and into its GeoPackage when it is one.<br><br>"
                 "Only what was done with Processing tools is in the history: editing by hand or the field calculator in an edit "
                 "session is not. That is one more reason to work with the Processing Toolbox.")
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterMapLayer(self.INPUT, "Layer"))
-        self.addParameter(QgsProcessingParameterFileDestination(self.REPORT, "Report", "Markdown (*.md);;HTML (*.html)"))
+        # HTML first: every computer opens it (a .md file makes a Mac offer to install Xcode); PDF to hand in; Markdown to edit
+        self.addParameter(QgsProcessingParameterFileDestination(self.REPORT, "Report", "HTML (*.html);;PDF (*.pdf);;Markdown (*.md)"))
         self.addParameter(QgsProcessingParameterBoolean(self.WRITE, "Write the steps into the layer's metadata", defaultValue=True))
         self.addOutput(QgsProcessingOutputString(self.OUTPUT_TEXT, "The report"))
 
@@ -57,12 +58,21 @@ class DocumentWorkflow(QgsProcessingAlgorithm):
         path = self.parameterAsFileOutput(parameters, self.REPORT, context)
         if path:
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(workflow.to_html(text) if path.lower().endswith((".html", ".htm")) else text)
+            if path.lower().endswith(".pdf"):
+                workflow.to_pdf(text, path)
+            else:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text if path.lower().endswith((".md", ".markdown", ".txt")) else workflow.to_html(text))
             feedback.pushInfo(f"Report: {path}")
         if self.parameterAsBool(parameters, self.WRITE, context) and steps:
             from .post import persist
             md = layer.metadata()
+            if not md.title():
+                md.setTitle(layer.name())
+            if not md.abstract():                 # a result of QGIS's own tools has none: say what it is made of
+                md.setAbstract(f"Made in {len(steps)} steps (see History) from: " + ", ".join(
+                    (o.layer.metadata().title() or o.name) if o.layer is not None else o.name for o in origins)
+                    + "".join(f", {st.title}" for st in steps if not st.sources) + ". Documented by SemanticGIS › Layer tools › Document the workflow of a layer.")
             have = set(md.history())
             md.setHistory(list(md.history()) + [l for l in workflow.history_lines(node) if l not in have])
             for o in origins:
