@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugins>
-  <pyqgis_plugin name="SemanticGIS v2 (test)" version="0.9.0-dev26" plugin_id="semanticgis">
+  <pyqgis_plugin name="SemanticGIS v2 (test)" version="0.9.0-dev27" plugin_id="semanticgis">
     <description>Browse the SemanticGIS (SPHERE) data network and load its WFS, WMS and WMTS services</description>
     <about>SemanticGIS organises Danish and European geospatial data as a network of spheres, twigs and leaves: each leaf is a question you can ask of the data (for example "Which nature protection designations apply here?"). This plugin lets you browse that network or search it by question, and adds the services behind each leaf as layers. Every layer is tagged with the leaf and dataset it came from. The catalogue is published at semanticgis.org and checked against the live services.</about>
-    <version>0.9.0-dev26</version>
-    <changelog>0.9.0-dev26 Provenance through the workflow. A layer loaded from the panel gets metadata: the dataset's title, publisher, licence, attribution and links to its page, its leaf and its variables on the SemanticGIS site. Every SemanticGIS tool passes its inputs' metadata on to its output and adds its step to the metadata's history (also into a GeoPackage). New tool Layer tools › Document the workflow of a layer: reads QGIS's Processing history back from a layer, through any tool (QGIS's own too), to the layers it started from, and writes a report (Markdown or HTML) with the steps, their settings, the commands to run them again and the sources' metadata, and the steps into the layer's metadata. No keys or tokens are written.
+    <version>0.9.0-dev27</version>
+    <changelog>0.9.0-dev27 Document the workflow of a layer: the report is HTML by default (opens in any browser), or PDF, or Markdown; a tool that fetched the data (the StatBank import) is listed where the work started; a service layer (WFS) is recognised however its address is written; False and 0 are shown; a result without metadata of its own gets a title and a summary. Make permanent now keeps a temporary layer's metadata in its GeoPackage (as Save Features As did).
+0.9.0-dev26 Provenance through the workflow. A layer loaded from the panel gets metadata: the dataset's title, publisher, licence, attribution and links to its page, its leaf and its variables on the SemanticGIS site. Every SemanticGIS tool passes its inputs' metadata on to its output and adds its step to the metadata's history (also into a GeoPackage). New tool Layer tools › Document the workflow of a layer: reads QGIS's Processing history back from a layer, through any tool (QGIS's own too), to the layers it started from, and writes a report (Markdown or HTML) with the steps, their settings, the commands to run them again and the sources' metadata, and the steps into the layer's metadata. No keys or tokens are written.
 0.9.0-dev25 The metadata follows the join: the joined layer keeps the StatBank table's metadata and properties, adds what it was joined to (units, level, date or period, column, how much matched) and the geometry's source; written to a GeoPackage, the metadata of both tools is stored in the file, so it is there when the file is opened again.
 0.9.0-dev24 The StatBank table says what it is: it is named after the table (STRAF11 — Anmeldte forbrydelser), its metadata holds the API's description, unit, update, footnote, the values fetched and links, and a column (e.g. OMRAADE_level) gives each row's level (municipality, region, country, other). The join reads this before it guesses: one level joins at once, several give the largest and a new Level field chooses another (e.g. region); a table saved to a file keeps its level column. Levels in an area column (StatBank tables put the country, the regions and the municipalities in one OMRÅDE): Choose values… has buttons for all municipalities, all regions, the whole country and other areas, recognised from the catalogue's codes, and writes a whole level as OMRÅDE=@region (also @municipality, @country, @parish, @postcode-area) so a model keeps working. Join: Detect lists the levels of a mixed column together (municipality, then region).
 0.9.0-dev23 Join: Danmarks Statistik's region codes (081–085, as in FOLK1A) join to DAGI's regions (1081–1085); with Reference units given, a column that holds only a few of them (FOLK1A's 5 regions among 105 areas) is joined.
@@ -66,13 +67,13 @@
     <qgis_minimum_version>3.34</qgis_minimum_version>
     <qgis_maximum_version>4.99</qgis_maximum_version>
     <homepage>https://semanticgis.org</homepage>
-    <file_name>semanticgis.0.9.0-dev26.zip</file_name>
-    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.0-dev26/semanticgis/icon.svg</icon>
+    <file_name>semanticgis.0.9.0-dev27.zip</file_name>
+    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.0-dev27/semanticgis/icon.svg</icon>
     <author_name>Esbern Holmes</author_name>
-    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.0-dev26/semanticgis.0.9.0-dev26.zip</download_url>
+    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.0-dev27/semanticgis.0.9.0-dev27.zip</download_url>
     <uploaded_by>Esbern Holmes</uploaded_by>
-    <create_date>2026-11-29T13:15:19Z</create_date>
-    <update_date>2026-11-29T13:15:19Z</update_date>
+    <create_date>2026-11-29T13:51:28Z</create_date>
+    <update_date>2026-11-29T13:51:28Z</update_date>
     <experimental>False</experimental>
     <deprecated>False</deprecated>
     <tracker>https://github.com/Esbern/semanticGIS-qgis/issues</tracker>
