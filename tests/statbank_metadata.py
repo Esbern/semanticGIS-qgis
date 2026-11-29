@@ -59,4 +59,21 @@ try:
     processing.run("semanticgis:jointable", {"INPUT": t, "LEVEL": "parish", "OUTPUT": "memory:"}); expect("an absent level is refused", False)
 except Exception as e:
     expect("an absent level is refused", "No column" in str(e) or "does not say" in str(e))
+# the metadata follows the join, and stays in a saved file
+def loaded(res):
+    app.processEvents()
+    return QgsProject.instance().mapLayer(res["OUTPUT"]) or [l for l in QgsProject.instance().mapLayers().values()][-1]
+J = loaded(processing.runAndLoadResults("semanticgis:jointable", {"INPUT": t, "LEVEL": "region", "OUTPUT": "TEMPORARY_OUTPUT"}))
+a = J.metadata().abstract(); print("    joined:", J.name(), "|", a[-220:].replace("\n", " "))
+expect("the joined layer keeps the table's metadata", "Anmeldte forbrydelser efter område" in a and J.metadata().identifier() == "statbank:STRAF11")
+expect("... and says what it was joined to", "Joined by SemanticGIS to region units" in a and "the region rows" in a)
+expect("... with the geometry's source in the rights", any("DAGI" in r for r in J.metadata().rights()))
+expect("the table's properties follow", (J.customProperty(PROPERTY_PREFIX + "statbank_table"), J.customProperty(PROPERTY_PREFIX + "join_reference")), ("STRAF11", "join-key/region-code"))
+out = os.path.join(tempfile.mkdtemp(), "joined.gpkg")
+processing.runAndLoadResults("semanticgis:jointable", {"INPUT": t, "LEVEL": "region", "OUTPUT": out}); app.processEvents()
+again = QgsVectorLayer(out, "opened again", "ogr")
+expect("a joined GeoPackage holds the metadata when opened again", "Joined by SemanticGIS" in again.metadata().abstract() and "Anmeldte forbrydelser" in again.metadata().abstract())
+sb = os.path.join(tempfile.mkdtemp(), "straf11.gpkg")
+processing.runAndLoadResults("semanticgis:statbanktable", {"TABLE": "STRAF11", "SELECTION": "OMRÅDE=@region", "OUTPUT": sb}); app.processEvents()
+expect("so does the StatBank table saved as a GeoPackage", QgsVectorLayer(sb, "x", "ogr").metadata().identifier(), "statbank:STRAF11")
 print("FAILS:", fails); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -4,7 +4,7 @@ the Join column field shows the candidates to choose from."""
 import datetime as dt
 
 from qgis.core import (
-    QgsFeatureSink, QgsProcessing, QgsProcessingAlgorithm, QgsProcessingException, QgsProcessingLayerPostProcessorInterface,
+    QgsFeatureSink, QgsProcessing, QgsProcessingAlgorithm, QgsProcessingException,
     QgsProcessingParameterBoolean, QgsProcessingParameterDateTime, QgsProcessingParameterEnum, QgsProcessingParameterFeatureSink,
     QgsProcessingParameterField, QgsProcessingParameterString, QgsProcessingParameterVectorLayer,
 )
@@ -13,26 +13,6 @@ from .compat import advanced
 
 WHEN_LABELS = ["Automatic (each row at its period if the table has a period column; a table with periods in its column names: "
                "the start of the latest; else today)", "Today (the units valid now)", "On a date", "Each row at its own period"]
-
-
-class TemporalLayer(QgsProcessingLayerPostProcessorInterface):
-    """Sets the joined layer up for the temporal controller (rows with their period's dates)."""
-    instance = None
-
-    def __init__(self, start, end):
-        super().__init__()
-        self.start, self.end = start, end
-
-    def postProcessLayer(self, layer, context, feedback):
-        from qgis.core import QgsVectorLayerTemporalProperties
-        tp = layer.temporalProperties()
-        tp.setMode(QgsVectorLayerTemporalProperties.TemporalMode.ModeFeatureDateTimeStartAndEndFromFields)
-        tp.setStartField(self.start); tp.setEndField(self.end); tp.setIsActive(True)
-
-    @classmethod
-    def create(cls, start, end):
-        cls.instance = cls(start, end)        # Processing keeps no reference: the class does
-        return cls.instance
 
 
 class JoinTable(QgsProcessingAlgorithm):
@@ -128,10 +108,13 @@ class JoinTable(QgsProcessingAlgorithm):
         for f in joined.getFeatures():
             sink.addFeature(f, QgsFeatureSink.FastInsert)
         feedback.pushInfo(f"{matched} rows joined to {c.source.unit} {label}" + (f"; unmatched: {', '.join(unmatched[:10])}" if unmatched else ""))
-        if context.willLoadLayerOnCompletion(dest):
-            context.layerToLoadOnCompletionDetails(dest).name = joined.name()      # e.g. "STRAF11 — … — region full detail"
-        if pfield and context.willLoadLayerOnCompletion(dest):
+        from .post import LayerInfo, join_metadata, table_properties
+        table = getattr(c, "table", None) or layer
+        props = {**table_properties(layer), **table_properties(joined)}       # the table's (statbank_…, area_…) and the join's
+        temporal = None
+        if pfield:
             names = joined.fields().names()
-            start = next(n for n in names if n.endswith("period_from")); end = next(n for n in names if n.endswith("period_to"))
-            context.layerToLoadOnCompletionDetails(dest).setPostProcessor(TemporalLayer.create(start, end))
+            temporal = (next(n for n in names if n.endswith("period_from")), next(n for n in names if n.endswith("period_to")))
+        LayerInfo.attach(context, dest, name=joined.name(), metadata=join_metadata(layer, c, label, used, pfield),
+                         properties=props, temporal=temporal)
         return {self.OUTPUT: dest}

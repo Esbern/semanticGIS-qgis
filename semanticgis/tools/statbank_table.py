@@ -1,7 +1,6 @@
 """Import a table from Danmarks Statistik's StatBank: the same as the panel's dialog, as a Processing tool (models, batch)."""
 from qgis.core import (
     QgsFeature, QgsFeatureSink, QgsField, QgsFields, QgsProcessing, QgsProcessingAlgorithm, QgsProcessingException,
-    QgsProcessingLayerPostProcessorInterface,
     QgsProcessingParameterBoolean, QgsProcessingParameterFeatureSink, QgsProcessingParameterString, QgsWkbTypes,
 )
 
@@ -19,49 +18,24 @@ def join_levels():
         return {}
 
 
-class TableMetadata(QgsProcessingLayerPostProcessorInterface):
-    """The table's description from the API in the layer's metadata, and what its area column holds as custom properties
-    (semanticgis/area_field, area_level_field, area_levels): the join tool reads them before it guesses."""
-    instance = None
-
-    def __init__(self, info, tid, selection, described):
-        super().__init__()
-        self.info, self.tid, self.selection, self.described = info, tid, selection, described
-
-    def postProcessLayer(self, layer, context, feedback):
-        import json
-        from qgis.core import QgsAbstractMetadataBase, QgsLayerMetadata
-        from ..layers import PROPERTY_PREFIX
-        info = self.info
-        md = QgsLayerMetadata()
-        md.setIdentifier(f"statbank:{self.tid}")
-        md.setTitle(f"{self.tid}: {info.title}")
-        md.setAbstract("\n\n".join(x for x in (info.description, f"Unit: {info.unit}. Updated {info.updated[:10]}.",
-                                                  f"Values fetched: {self.selection or 'the defaults'}.", info.footnote) if x))
-        md.setType("dataset"); md.setLanguage("da")
-        md.setKeywords({"StatBank": [self.tid, info.source] + [v.id for v in info.variables]})
-        md.setRights([f"Kilde: {info.source}, {self.tid}"])
-        md.setLicenses(["Danmarks Statistik: free to use with the source given (Kilde: Danmarks Statistik)"])
-        for name, url in (("statistikbanken.dk", f"https://www.statistikbanken.dk/{self.tid}"), ("Documentation", info.documentation),
-                          ("API description", tableinfo_url_of(self.tid))):
-            if url:
-                link = QgsAbstractMetadataBase.Link(name, "WWW:LINK", url)
-                md.addLink(link)
-        layer.setMetadata(md)
-        if getattr(self, "name", None):
-            layer.setName(self.name)
-        props = {"statbank_table": self.tid, "statbank_title": info.title, "statbank_unit": info.unit, "statbank_updated": info.updated,
-                 "statbank_selection": self.selection, "attribution": f"Kilde: {info.source}, {self.tid}"}
-        if self.described:
-            code_field, level_field, found, _ = self.described
-            props.update({"area_field": code_field, "area_level_field": level_field, "area_levels": json.dumps(found)})
-        for key, value in props.items():
-            layer.setCustomProperty(PROPERTY_PREFIX + key, value)
-
-    @classmethod
-    def create(cls, *args):
-        cls.instance = cls(*args)          # Processing keeps no reference: the class does
-        return cls.instance
+def table_metadata(info, tid, selection):
+    """The table's description from the API as layer metadata: title, description, unit, update, footnote, the values
+    fetched, the source line and links."""
+    from qgis.core import QgsAbstractMetadataBase, QgsLayerMetadata
+    md = QgsLayerMetadata()
+    md.setIdentifier(f"statbank:{tid}")
+    md.setTitle(f"{tid}: {info.title}")
+    md.setAbstract("\n\n".join(x for x in (info.description, f"Unit: {info.unit}. Updated {info.updated[:10]}.",
+                                              f"Values fetched: {selection or 'the defaults'}.", info.footnote) if x))
+    md.setType("dataset"); md.setLanguage("da")
+    md.setKeywords({"StatBank": [tid, info.source] + [v.id for v in info.variables]})
+    md.setRights([f"Kilde: {info.source}, {tid}"])
+    md.setLicenses(["Danmarks Statistik: free to use with the source given (Kilde: Danmarks Statistik)"])
+    for name, url in (("statistikbanken.dk", f"https://www.statistikbanken.dk/{tid}"), ("Documentation", info.documentation),
+                      ("API description", tableinfo_url_of(tid))):
+        if url:
+            md.addLink(QgsAbstractMetadataBase.Link(name, "WWW:LINK", url))
+    return md
 
 
 def tableinfo_url_of(tid):
@@ -155,12 +129,15 @@ class StatBankTable(QgsProcessingAlgorithm):
         if described:
             feedback.pushInfo(f"{area.id} holds: " + ", ".join(f"{lv} ({x['rows']} rows)" for lv, x in found.items())
                               + f"; each row's level is in {level_field}, which the join reads.")
-        if context.willLoadLayerOnCompletion(dest):
-            details = context.layerToLoadOnCompletionDetails(dest)
-            details.name = f"{tid} — {info.title}" + (f" ({', '.join(wide.fixed)})" if wide.fixed else "")   # not 'Table'
-            post = TableMetadata.create(info, tid, self.parameterAsString(parameters, self.SELECTION, context), described)
-            post.name = details.name
-            details.setPostProcessor(post)
+        import json
+        from .post import LayerInfo
+        selection = self.parameterAsString(parameters, self.SELECTION, context)
+        props = {"statbank_table": tid, "statbank_title": info.title, "statbank_unit": info.unit, "statbank_updated": info.updated,
+                 "statbank_selection": selection, "attribution": f"Kilde: {info.source}, {tid}"}
+        if described:
+            props.update({"area_field": code_field, "area_level_field": level_field, "area_levels": json.dumps(found)})
+        LayerInfo.attach(context, dest, name=f"{tid} — {info.title}" + (f" ({', '.join(wide.fixed)})" if wide.fixed else ""),   # not 'Table'
+                         metadata=table_metadata(info, tid, selection), properties=props)
         feedback.pushInfo(f"{len(wide.rows)} rows; columns: {', '.join(c.name for c in wide.columns[:8])}{' …' if len(wide.columns) > 8 else ''}. "
                           f"Source: Danmarks Statistik, {tid} (updated {info.updated[:10]}).")
         return {self.OUTPUT: dest}
