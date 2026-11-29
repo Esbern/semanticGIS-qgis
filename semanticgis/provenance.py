@@ -136,6 +136,7 @@ class MetadataKeeper:
 
     def __init__(self, project):
         self.project, self.cache = project, {}           # layer id -> (provider, metadata)
+        self.names, self.added = {}, {}                  # layer id -> its name; when it was added (a tool names its output just after)
         project.layersAdded.connect(self._added)
         self._added(list(project.mapLayers().values()))
 
@@ -151,8 +152,23 @@ class MetadataKeeper:
             if layer.id() in self.cache:
                 continue
             self._remember(layer)
+            self.names[layer.id()], self.added[layer.id()] = layer.name(), dt.datetime.now()
+            layer.nameChanged.connect(lambda l=layer: self._renamed(l))
             layer.metadataChanged.connect(lambda l=layer: self._remember(l))
             layer.dataSourceChanged.connect(lambda l=layer: self._moved(l))
+
+    def _renamed(self, layer):
+        """A rename, by the Layers panel or a tool, goes into the layer's history: the report follows the layer, not its name."""
+        try:
+            old, new = self.names.get(layer.id()), layer.name()
+            self.names[layer.id()] = new
+            if not old or old == new or (dt.datetime.now() - self.added.get(layer.id(), dt.datetime.min)).total_seconds() < 3:
+                return                                    # a tool naming its new output is not a rename
+            md = layer.metadata()
+            md.setHistory(list(md.history()) + [f"{_now()} renamed '{old}' → '{new}'"])
+            layer.setMetadata(md)
+        except RuntimeError:
+            pass
 
     def _remember(self, layer):
         try:
@@ -178,3 +194,34 @@ class MetadataKeeper:
             self.cache.pop(layer.id(), None); self._remember(layer)
         except RuntimeError:
             pass
+
+
+def unique_name(project, wanted, layer=None):
+    """`wanted`, or with (2), (3) … when another layer of the project has that name."""
+    taken = {l.name() for l in project.mapLayers().values() if layer is None or l.id() != layer.id()}
+    if wanted not in taken:
+        return wanted
+    n = 2
+    while f"{wanted} ({n})" in taken:
+        n += 1
+    return f"{wanted} ({n})"
+
+
+def rename_dialog(iface, layer):
+    """SemanticGIS › Rename: a name no other layer has (the report and scripts refer to layers by name)."""
+    from qgis.core import QgsProject
+    from qgis.PyQt.QtWidgets import QInputDialog, QMessageBox
+    parent = iface.mainWindow() if iface else None
+    name = layer.name()
+    while True:
+        name, ok = QInputDialog.getText(parent, "Rename (SemanticGIS)", "A name that says what the layer holds, used by no other layer:", text=name)
+        if not ok or not name.strip():
+            return None
+        name = name.strip()
+        free = unique_name(QgsProject.instance(), name, layer)
+        if free == name:
+            layer.setName(name)
+            return name
+        if QMessageBox.question(parent, "Rename (SemanticGIS)", f"Another layer is called '{name}'. Use '{free}'?") == QMessageBox.StandardButton.Yes:
+            layer.setName(free)
+            return free

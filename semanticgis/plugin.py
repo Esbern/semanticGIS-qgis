@@ -85,6 +85,9 @@ class SemanticGisPlugin:
         layers = self.iface.layerTreeView().selectedLayers()
         catalogue = self.dock.catalogue if self.dock is not None else None
         menu.addSeparator()
+        if len(layers) == 1:
+            from .provenance import rename_dialog
+            menu.addAction("Rename (SemanticGIS)…", lambda: rename_dialog(self.iface, layers[0]))
         if layers:
             menu.addAction("Copy attribution (SemanticGIS)",
                            lambda: copy_layer_attributions(self.iface, layers, catalogue))

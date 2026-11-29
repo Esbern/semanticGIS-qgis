@@ -207,7 +207,10 @@ def describe_origin(o):
     md = layer.metadata()
     if md.title() and md.title() != layer.name():
         lines[0] += f" — {md.title()}"
-    lines.append(f"- source: {layer.providerType()} `{_short(layer.source())}`")
+    if layer.providerType() == "memory":
+        lines.append("- a temporary layer, in this project only: make it permanent or save it to keep it")
+    else:
+        lines.append(f"- source: {layer.providerType()} `{_short(layer.source())}`")
     if md.identifier():
         lines.append(f"- identifier: {md.identifier()}")
     if md.abstract():
@@ -223,9 +226,61 @@ def describe_origin(o):
     return lines
 
 
-def report(layer, node, history_count):
+class Names:
+    """Readable names for the layers of a workflow: what each step made ('Joined' (step 2), its name in the project now),
+    and the sources; a recorded value (a layer id, a memory layer's address) is looked up among them."""
+
+    def __init__(self, steps, origins, project=None):
+        self.items = []                                  # (keys, label, python reference)
+        for i, st in enumerate(steps, 1):
+            for k, v in st.results.items():
+                found = find_layer(v, project)
+                name = found.name() if found is not None else k
+                self.items.append((keys_of(v) | (keys_of(found) if found is not None else set()), f"'{name}' (step {i})", f"r{i}[{k!r}]"))
+        for o in origins:
+            keys = keys_of(o.ref) | (keys_of(o.layer) if o.layer is not None else set())
+            self.items.append((keys, f"'{o.name}' (source)", f"layer({o.name!r})" if o.layer is not None else None))
+
+    def find(self, value):
+        k = keys_of(value)
+        return next((x for x in self.items if x[0] & k), None)
+
+    def label(self, value, width=110):
+        hit = self.find(value)
+        if hit:
+            return hit[1]
+        if isinstance(value, list):
+            return ", ".join(self.label(v, 60) for v in value)
+        return _short(value, width)
+
+    def python(self, value):
+        hit = self.find(value)
+        if hit and hit[2]:
+            return hit[2]
+        if isinstance(value, list):
+            return "[" + ", ".join(self.python(v) for v in value) + "]"
+        if isinstance(value, dict) and "source" in value:
+            return self.python(value["source"])
+        return repr(redact(value)) if isinstance(value, str) else repr(value)
+
+
+def script(steps, names):
+    """The workflow as one Python script: each step's result goes into the next (r1, r2 …); sources by their names."""
+    out = ["from qgis.core import QgsProject", "import processing", "",
+           "def layer(name):", "    return QgsProject.instance().mapLayersByName(name)[0]", ""]
+    for i, st in enumerate(steps, 1):
+        params = ", ".join(f"{k!r}: " + ("'TEMPORARY_OUTPUT'" if k in st.results else names.python(v)) for k, v in st.inputs.items())
+        out.append(f"r{i} = processing.run({st.algorithm!r}, {{{params}}})")
+    if steps:
+        last = steps[-1]
+        out += ["", f"QgsProject.instance().addMapLayer(r{len(steps)}[{next(iter(last.results), 'OUTPUT')!r}])   # the result"]
+    return out
+
+
+def report(layer, node, history_count, project=None):
     """The workflow as Markdown."""
     steps, origins = flatten(node)
+    names = Names(steps, origins, project)
     name = layer.name()
     out = [f"# How '{name}' was made", "",
            f"Read back from QGIS's Processing history on {dt.datetime.now():%Y-%m-%d %H:%M} by SemanticGIS "
@@ -241,15 +296,17 @@ def report(layer, node, history_count):
             out += [f"**{st.title}** (step {i})" + (f": {what}" if what else ""), "- fetched or made by the tool itself; its result's metadata says more", ""]
     if steps:
         out += ["## The steps", ""]
-        for i, s in enumerate(steps, 1):
-            out.append(f"{i}. **{s.title}** ({s.when:%Y-%m-%d %H:%M}, `{s.algorithm}`)")
-            for k, v in s.inputs.items():
-                if v is not None and v != "" and v != [] and k not in s.results:
-                    out.append(f"   - {k}: {_short(v, 110)}")
-            out.append("   - made: " + ", ".join(f"{k} → {_short(v, 60)}" for k, v in s.results.items()))
-        out += ["", "## To run it again", "", "Each step as the Python command QGIS recorded (paste in the Python console; "
-                "temporary layers are named by their id, so replace them with your own layers):", "", "```python"]
-        out += [redact(s.python) for s in steps if s.python]
+        layer_params = {i: set(_layer_inputs(st.algorithm, st.inputs)) for i, st in enumerate(steps, 1)}
+        for i, st in enumerate(steps, 1):
+            out.append(f"{i}. **{st.title}** ({st.when:%Y-%m-%d %H:%M}, `{st.algorithm}`)")
+            for k, v in st.inputs.items():
+                if v is not None and v != "" and v != [] and k not in st.results:
+                    out.append(f"   - {k}: " + (names.label(v) if k in layer_params[i] else _short(v, 110)))
+            out.append("   - made: " + ", ".join(f"{k} → " + names.label(v, 60) for k, v in st.results.items()))
+        out += ["", "## To run it again", "",
+                "The steps as one Python script (paste it in QGIS's Python console): each step's result goes into the next, and the "
+                "sources are taken by their names in the project. A source that is no longer open must be loaded again first.", "", "```python"]
+        out += script(steps, names)
         out += ["```", ""]
     out += ["## What this cannot see", "",
             "Only what was done with Processing tools is in the history. Editing by hand, the field calculator in an edit "

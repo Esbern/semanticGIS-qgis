@@ -54,7 +54,7 @@ class DocumentWorkflow(QgsProcessingAlgorithm):
         node = workflow.trace(layer, history, context.project())
         steps, origins = workflow.flatten(node)
         feedback.pushInfo(f"{len(steps)} steps, starting from: " + ", ".join(o.name for o in origins))
-        text = workflow.report(layer, node, len(history))
+        text = workflow.report(layer, node, len(history), context.project())
         path = self.parameterAsFileOutput(parameters, self.REPORT, context)
         if path:
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)

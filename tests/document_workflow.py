@@ -69,6 +69,28 @@ expect("an HTML report", "<h1>How" in open(html, encoding="utf-8").read())
 alone = QgsVectorLayer("Point?crs=EPSG:25832", "drawn by hand", "memory"); QgsProject.instance().addMapLayer(alone)
 r = processing.run("semanticgis:documentworkflow", {"INPUT": alone, "REPORT": out, "WRITE_METADATA": True})
 expect("a layer no tool made is said to be so", "No Processing tool in the history made this layer" in open(out, encoding="utf-8").read())
+# readable names: steps by their layers' names, and a script that runs the workflow again
+expect("the steps name their layers", "INPUT: 'Schools' (source)" in text and "'Buffered' (step 1)" in text, True)
+expect("no memory addresses among the steps", "memory://" not in text.split("## To run it again")[0] and "uid={" not in text.split("## To run it again")[0])
+code = text.split("```python")[1].split("```")[0]
+expect("the script chains the steps", "r2 = processing.run('semanticgis:renumberfid', {'INPUT': r1['OUTPUT']" in code)
+before = len(QgsProject.instance().mapLayers())
+exec(code, {})
+expect("... and runs: the result is made again", len(QgsProject.instance().mapLayers()), before + 1)
+
+# a rename is in the layer's history, and SemanticGIS's rename keeps names unique
+import datetime as _dt
+from semanticgis.provenance import MetadataKeeper, unique_name
+k2 = MetadataKeeper(QgsProject.instance())
+k2.added[buf.id()] = _dt.datetime.now() - _dt.timedelta(minutes=1)
+buf.setName("Buffer 500 m around schools")
+expect("a rename is in the history", buf.metadata().history()[-1].endswith("renamed 'Buffered' → 'Buffer 500 m around schools'"))
+expect("a taken name gets a number", unique_name(QgsProject.instance(), "Schools"), "Schools (2)")
+expect("its own name is free for a layer", unique_name(QgsProject.instance(), "Schools", schools), "Schools")
+r2 = processing.run("semanticgis:documentworkflow", {"INPUT": ren, "REPORT": out, "WRITE_METADATA": False})
+expect("the report uses the new name", "'Buffer 500 m around schools' (step 1)" in open(out, encoding="utf-8").read())
+k2.stop()
+
 # the report as HTML (the default) and PDF, and False / 0 shown as values
 pdf = os.path.join(tempfile.mkdtemp(), "workflow.pdf")
 processing.run("semanticgis:documentworkflow", {"INPUT": ren, "REPORT": pdf, "WRITE_METADATA": False})
