@@ -27,7 +27,6 @@ from .attribution import LAYOUT_EXPRESSION, STATUS_NOTE, copy_layer_attributions
 from . import legends
 from .catalogue_v2 import KINDS, LINK_NOTE, SCALES, SHARE, around, canvas_home, concerns
 from .catalogue import DEFAULT_BASE_URL, CatalogueError, load_catalogue
-from .join_dialog import JoinDialog
 from .layers import (
     PREFERRED_CRS,
     VARIABLES,
@@ -145,11 +144,6 @@ class SemanticGisDock(QDockWidget):
         self.only_in_view.setChecked(True)
         layout.addWidget(self.verified_only)
         layout.addWidget(self.only_in_view)
-        self.join_button = QPushButton("Join a table to reference units…")
-        self.join_button.setToolTip("Give a statistics table geometry by matching its unit IDs to NUTS, LAU and other reference units")
-        self.join_button.setEnabled(False)
-        self.join_button.clicked.connect(lambda: self.open_join())
-        layout.addWidget(self.join_button)
         self.credits_button = QPushButton("Copy attributions for the map")
         self.credits_button.setToolTip(
             "Copy the attribution lines of the project's layers, to paste into a label in the print layout.\n"
@@ -195,7 +189,6 @@ class SemanticGisDock(QDockWidget):
             KEYS.set_profiles(self.catalogue.access_profiles)
             VARIABLES.clear()
             VARIABLES.update(self.catalogue.variables)
-            self.join_button.setEnabled(bool(self.catalogue.references))
             checked = self.catalogue.services_checked or "never"
             services = f"services checked {checked}" if self.catalogue.has_services else "no services published yet"
             self.status.setText(
@@ -209,13 +202,6 @@ class SemanticGisDock(QDockWidget):
 
         self._task = QgsTask.fromFunction("Load SemanticGIS catalogue", task_function, on_finished=on_finished)
         QgsApplication.taskManager().addTask(self._task)
-
-    def open_join(self, layer=None):
-        if self.catalogue is not None:
-            dialog = JoinDialog(self.iface, self.catalogue, self)
-            if layer is not None:
-                dialog.table.setLayer(layer)
-            dialog.show()
 
     def open_settings(self):
         profiles = self.catalogue.access_profiles if self.catalogue else KEYS.profiles
