@@ -31,7 +31,11 @@ def memory(name):
 # A Datafordeleren WCS dataset (verified KDS wording), a default-wording owner, an unknown owner, a basemap.
 dhm, wcs = next((d, s) for d in catalogue.datasets.values() for s in d.services if s.type == "wcs" and s.layer_name == "dhm_terraen")
 mst = next(d for d in catalogue.datasets.values() if d.owner == "miljoestyrelsen" and d.services)
-unknown = next(d for d in catalogue.datasets.values() if d.owner == "unknown" and d.services)
+import dataclasses
+from semanticgis.catalogue import Attribution
+# every dataset in the v2 catalogue has an owner: one without is made here
+unknown = dataclasses.replace(mst, id="test-unknown-owner", title="A dataset without an owner", owner="unknown", attribution=Attribution())
+catalogue.datasets[unknown.id] = unknown
 osm = next(b for b in catalogue.basemaps if b.id == "openstreetmap")
 
 expect("DHM status", dhm.attribution.status, "verified")

@@ -1,6 +1,6 @@
 """Offscreen test of the join dialog: detect and join through the UI (needs network).
 
-  QT_QPA_PLATFORM=offscreen SEMANTICGIS_CATALOGUE=<folder or URL> python tests/join_dialog_smoke.py table.csv
+  QT_QPA_PLATFORM=offscreen SEMANTICGIS_CATALOGUE=<folder or URL> python tests/join_dialog_smoke.py [table.csv]
 """
 import os, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -27,7 +27,13 @@ def pump(condition, seconds=120):
         QgsApplication.processEvents(); time.sleep(0.05)
     return condition()
 
-table = QgsVectorLayer(f"file://{sys.argv[1]}?delimiter=;&detectTypes=yes&geomType=none", os.path.basename(sys.argv[1]), "delimitedtext")
+if len(sys.argv) > 1:
+    path = sys.argv[1]
+else:                                  # a small StatBank-like table
+    path = os.path.join(tempfile.mkdtemp(), "folk.csv")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("OMR;INDHOLD\n101 København;667099\n147 Frederiksberg;105840\n751 Aarhus;373388\n461 Odense;210803\n851 Aalborg;223174\n")
+table = QgsVectorLayer(f"file://{path}?delimiter=;&detectTypes=yes&geomType=none", os.path.basename(path), "delimitedtext")
 QgsProject.instance().addMapLayer(table)
 catalogue, _ = load_catalogue(os.environ["SEMANTICGIS_CATALOGUE"])
 iface = Iface()

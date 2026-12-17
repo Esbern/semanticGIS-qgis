@@ -62,7 +62,7 @@ expect("subset group", group.text() if group else None, "Subsets by Natyp_navn")
 expect("subsets", labels, ["Hede (heath)", "Overdrev (dry grassland)", "Mose (bog and fen)", "Eng (meadow)",
                            "Strandeng (salt marsh)", "Sø (lake and pond)"])
 expect("subset page is the realisation", dock.page_for(group.child(0).data(ROLE)) if group else None,
-       "/Realisations/Beskyttede_naturtyper_nature_protection_areas")
+       "/Datasets/beskyttede-naturtyper")   # v2: the realisation is the dataset
 
 data = group.child(0).data(ROLE)
 dock.add_subset(dock.catalogue.leaves["nature-protection-areas"], dock.catalogue.datasets[data[1]], data[2])
