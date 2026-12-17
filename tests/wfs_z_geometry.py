@@ -26,5 +26,6 @@ for label, got, want in [
     good = got == want
     failures += not good
     print(f"{'ok  ' if good else 'FAIL'} {label}: {got!r}" + ("" if good else f" (expected {want!r})"))
+del features, layer          # a WFS layer must go before QGIS closes its cache, or QGIS crashes
 app.exitQgis()
 sys.exit(1 if failures else 0)
