@@ -39,7 +39,7 @@ from .layers import (
     place_layer,
     place_reference_layer,
 )
-from .settings import DEFAULT_SITE_URL, SETTINGS_PREFIX, SettingsDialog
+from .settings import DEFAULT_SITE_URL, SETTINGS_PREFIX, SettingsDialog, forget_test_site
 
 ROLE = Qt.ItemDataRole.UserRole + 1
 
@@ -81,8 +81,9 @@ def settings_value(key, default=""):
 
 class SemanticGisDock(QDockWidget):
     def __init__(self, iface, parent=None):
-        super().__init__("SemanticGIS v2 (test)", parent)
+        super().__init__("SemanticGIS", parent)
         self.iface = iface
+        forget_test_site()
         self.catalogue = None
         self._layer_tasks = set()  # keep Python references until tasks finish
         self.setObjectName("SemanticGisDock")

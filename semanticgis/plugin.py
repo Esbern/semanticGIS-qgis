@@ -36,6 +36,11 @@ class SemanticGisPlugin:
             QgsApplication.processingRegistry().addProvider(self.provider)
 
     def initGui(self):
+        try:   # 0.9.0: v2 is on semanticgis.org; forget the test site's saved addresses
+            from .settings import forget_test_site
+            forget_test_site()
+        except Exception:
+            pass
         self.initProcessing()
         try:   # 'Make permanent' keeps a layer's metadata in its GeoPackage
             from .provenance import MetadataKeeper

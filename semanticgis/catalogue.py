@@ -4,7 +4,7 @@ Two published JSON files make up the catalogue:
   sphere-index.v1.json  spheres, twigs, leaves (with twig memberships) and threads
   services.v1.json      datasets per leaf and their checked OGC/download services
 
-Both are fetched from a base URL (default: semanticgis.xyz, the v2 test site) or read from a local folder,
+Both are fetched from a base URL (default: semanticgis.org) or read from a local folder,
 and cached so the plugin also works offline. This module has no QGIS imports so it can
 be tested without QGIS.
 """
@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 
 from .catalogue_v2 import CATALOGUE_FILE_V2, INDEX_FILE_V2, as_v1, extend
 
-DEFAULT_BASE_URL = "https://semanticgis.xyz/data/assets/"   # the v2 test site
+DEFAULT_BASE_URL = "https://semanticgis.org/data/assets/"
+OLD_TEST_BASE_URL = "https://semanticgis.xyz/data/assets/"   # the v2 test site, default of 0.9.0-dev1 … dev28
 INDEX_FILE = "sphere-index.v1.json"
 SERVICES_FILE = "services.v1.json"
 MIN_INDEX_VERSION = (0, 4)

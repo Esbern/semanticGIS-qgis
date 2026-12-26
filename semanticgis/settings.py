@@ -8,7 +8,20 @@ from .certificates import ConnectionDialog
 from .catalogue import DEFAULT_BASE_URL
 
 SETTINGS_PREFIX = "semanticgis/"
-DEFAULT_SITE_URL = "https://semanticgis.xyz/data"
+DEFAULT_SITE_URL = "https://semanticgis.org/data"
+OLD_TEST_SITE_URL = "https://semanticgis.xyz/data"   # default of the v2 test versions (0.9.0-dev1 … dev28)
+
+
+def forget_test_site():
+    """The v2 test versions saved the test site's addresses whenever the settings dialog was closed with OK.
+    Now that semanticgis.org is v2, a saved test address is forgotten, so the default (semanticgis.org) applies.
+    An address the user typed themselves (any other value) is kept."""
+    from .catalogue import OLD_TEST_BASE_URL
+    settings = QgsSettings()
+    for key, old in (("v2_catalogue_source", OLD_TEST_BASE_URL), ("v2_site_url", OLD_TEST_SITE_URL)):
+        value = settings.value(SETTINGS_PREFIX + key, "")
+        if isinstance(value, str) and value.strip().rstrip("/") == old.rstrip("/"):
+            settings.remove(SETTINGS_PREFIX + key)
 
 
 class SettingsDialog(QDialog):
@@ -57,7 +70,7 @@ class SettingsDialog(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         test = buttons.addButton("Test connections…", QDialogButtonBox.ButtonRole.HelpRole)
-        test.setToolTip("Check the secure connections to Datafordeleren, Dataforsyningen and semanticgis.xyz "
+        test.setToolTip("Check the secure connections to Datafordeleren, Dataforsyningen and semanticgis.org "
                         "and see what to do about SSL errors")
         test.clicked.connect(lambda: ConnectionDialog.show(self))
         buttons.accepted.connect(self.save)

@@ -38,7 +38,7 @@ SERVERS = [
     ("Datafordeleren WFS", "https://wfs.datafordeler.dk/"),
     ("Datafordeleren WCS", "https://wcs.datafordeler.dk/"),
     ("Dataforsyningen", "https://api.dataforsyningen.dk/"),
-    ("semanticgis.xyz (v2 test catalogue)", "https://semanticgis.xyz/"),
+    ("semanticgis.org (catalogue)", "https://semanticgis.org/"),
 ]
 PUBLIC_ISSUERS = ("Sectigo Limited", "Let's Encrypt", "Internet Security Research Group", "The USERTRUST Network",
                   "DigiCert", "GlobalSign nv-sa", "Google Trust Services", "Amazon", "Microsoft Corporation")
