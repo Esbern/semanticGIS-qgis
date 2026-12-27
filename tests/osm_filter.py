@@ -25,6 +25,11 @@ def refused(text):
     try: osm.parse(text); return False
     except ValueError: return True
 expect("bad filters refused", (refused(""), refused("forest"), refused("access!=private"), refused("a b=c")), (True, True, True, True))
+A = osm.parse("Parks: leisure=park\nPlaygrounds: leisure=playground; Cemeteries: landuse=cemetery\nhighway=*, sidewalk:both=yes")
+expect("named lines", [l.label for l in A], ["Parks", "Playgrounds", "Cemeteries", None])
+expect("a key with a colon is not a name", osm.text_of(A[3:]), "highway=*, sidewalk:both=yes")
+expect("part of", (osm.part_of({"leisure": "playground"}, A), osm.part_of({"natural": "wood"}, A), osm.has_parts(F)), ("Playgrounds", None, False))
+expect("names kept in the text", osm.text_of(A[:2]), "Parks: leisure=park; Playgrounds: leisure=playground")
 q = osm.query(F, (12.0, 55.6, 12.1, 55.65))
 expect("query: ways and multipolygons, recursed, one output", ('way["landuse"="forest"](55.6000000,12.0000000,55.6500000,12.1000000);' in q,
        'relation["natural"="wood"]["type"~"^(multipolygon|boundary)$"]' in q, "(._;>;);\nout body qt;" in q), (True, True, True))
@@ -55,6 +60,9 @@ expect("forest way and wood relation, not the lake or the node", [(f["osm_id"], 
 expect("name and other tags", (fs[1]["name"], fs[1]["other_tags"]), ("Testskov", '"leaf_type"=>"broadleaved"'))
 expect("in the project CRS", l.crs().authid(), "EPSG:25832")
 expect("polygons", QgsWkbTypes.geometryType(l.wkbType()), Qgis.GeometryType.Polygon)
+res, ok = alg.run({**P, "TAGS": "Forest: landuse=forest\nWood: natural=wood", "OUTPUT": out[:-5] + "_parts.gpkg"}, ctx, fb)
+pl = QgsVectorLayer(out[:-5] + "_parts.gpkg", "p", "ogr")
+expect("a part column for named lines", sorted((f["osm_id"], f["part"]) for f in pl.getFeatures()), [("relation/200", "Wood"), ("way/100", "Forest")])
 expect("empty filter refused", alg.checkParameterValues({**P, "TAGS": "forest"}, ctx)[0], False)
 too_big = alg.run({**P, "FILE": None, "EXTENT": "8,13,54.5,57.8 [EPSG:4326]", "OUTPUT": "memory:"}, ctx, QgsProcessingFeedback())[1]
 expect("Denmark is too big for Overpass", too_big, False)

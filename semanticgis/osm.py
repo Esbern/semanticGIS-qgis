@@ -12,7 +12,9 @@ by commas and must all hold (and):
     highway=footway, footway=sidewalk   both
     access!=private                     not this value (also true when the tag is missing)
 
-Lines may also be separated by semicolons. No QGIS imports, so it is tested without QGIS.
+Lines may also be separated by semicolons. A line may start with a name and a colon, `Parks: leisure=park`: a leaf
+that is an aggregate of leaves (green areas = parks, playgrounds, cemeteries, sports facilities) names the part each
+line stands for, and the result gets a column `part`. No QGIS imports, so it is tested without QGIS.
 """
 import math
 import re
@@ -25,6 +27,7 @@ GEOMETRIES = ("areas", "lines", "points")
 MAX_KM2 = 2500          # about a large municipality or a small region: the public Overpass servers are shared
 
 _KEY = r"[A-Za-z0-9_:.\-]+"
+_LABEL = re.compile(r"^\s*(?P<label>[^=,:!]+?):\s+(?P<rest>.*)$")       # "Parks: leisure=park" (not "sidewalk:both=yes")
 _COND = re.compile(rf"^\s*(?P<key>{_KEY})\s*(?P<op>!=|=)\s*(?P<value>[^,]*?)\s*$")
 
 
@@ -53,6 +56,14 @@ class Condition:
         return f"{self.key}{self.op}{'|'.join(self.values) or '*'}"
 
 
+class Line(tuple):
+    """The conditions of one line (all must hold), and the name of the part it stands for (or None)."""
+    def __new__(cls, conditions, label=None):
+        line = super().__new__(cls, conditions)
+        line.label = label
+        return line
+
+
 def _quote(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -63,6 +74,9 @@ def parse(text):
     for raw in re.split(r"[;\n]", text or ""):
         if not raw.strip():
             continue
+        label, m = None, _LABEL.match(raw)
+        if m:
+            label, raw = m["label"].strip(), m["rest"]
         conds = []
         for part in raw.split(","):
             m = _COND.match(part)
@@ -72,14 +86,23 @@ def parse(text):
             conds.append(Condition(m["key"], m["op"], values))
         if all(c.op == "!=" for c in conds):
             raise ValueError(f"'{raw.strip()}' only excludes: a line needs at least one key=value or key=*")
-        lines.append(tuple(conds))
+        lines.append(Line(conds, label))
     if not lines:
         raise ValueError("The filter is empty: give at least one tag, e.g. landuse=forest")
     return lines
 
 
 def text_of(lines):
-    return "; ".join(", ".join(c.text() for c in line) for line in lines)
+    return "; ".join((f"{line.label}: " if getattr(line, "label", None) else "") + ", ".join(c.text() for c in line) for line in lines)
+
+
+def has_parts(lines):
+    return any(getattr(line, "label", None) for line in lines)
+
+
+def part_of(tags, lines):
+    """The name of the first line the tags match: which part of an aggregate leaf the feature is."""
+    return next((line.label for line in lines if all(c.holds(tags) for c in line)), None)
 
 
 def keys_of(lines):
@@ -116,8 +139,8 @@ def query(lines, bbox, geometry="areas", timeout=180):
             parts += [f"way{c}{box};", f'relation{c}["type"~"^(multipolygon|boundary)$"]{box};']
         elif geometry == "lines":
             parts += [f"way{c}{box};", f'relation{c}["type"~"^(route|multilinestring)$"]{box};']
-        else:
-            parts.append(f"node{c}{box};")
+        else:                    # points: nodes, and areas (a kindergarten drawn as its grounds) as a point inside them
+            parts += [f"node{c}{box};", f"way{c}{box};", f'relation{c}["type"="multipolygon"]{box};']
     return f"[out:xml][timeout:{int(timeout)}];\n(\n  " + "\n  ".join(parts) + "\n);\n(._;>;);\nout body qt;\n"
 
 

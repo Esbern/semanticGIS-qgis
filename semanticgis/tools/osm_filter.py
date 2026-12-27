@@ -16,9 +16,9 @@ from .. import osm
 from .compat import STRING, advanced
 from .post import CarriesMetadata, LayerInfo
 
-GEOMETRY_LABELS = ["Areas (polygons)", "Lines", "Points"]
+GEOMETRY_LABELS = ["Areas (polygons)", "Lines", "Points (an area as a point inside it)"]
 # GDAL's OSM layers for each kind of geometry
-GDAL_LAYERS = {"areas": ("multipolygons",), "lines": ("lines", "multilinestrings"), "points": ("points",)}
+GDAL_LAYERS = {"areas": ("multipolygons",), "lines": ("lines", "multilinestrings"), "points": ("points", "multipolygons")}
 SINK_TYPES = {"areas": (QgsProcessing.TypeVectorPolygon, QgsWkbTypes.MultiPolygon),
               "lines": (QgsProcessing.TypeVectorLine, QgsWkbTypes.MultiLineString),
               "points": (QgsProcessing.TypeVectorPoint, QgsWkbTypes.Point)}
@@ -64,6 +64,7 @@ class OsmFilter(CarriesMetadata, QgsProcessingAlgorithm):
                 "(e.g. Forests: <code>landuse=forest; natural=wood</code>). <b>The filter is a choice</b>: change it, and say "
                 "why, if your question needs something else.<br><br>"
                 "<b>Filter</b>: one line per alternative (or); on a line, conditions separated by commas must all hold (and). "
+                "A line may start with a name, <code>Parks: leisure=park</code>: the part of the leaf it stands for, kept in a column <i>part</i>. "
                 "<code>landuse=forest</code> a value; <code>natural=wood|scrub</code> one of these; <code>building=*</code> "
                 "any value; <code>access!=private</code> not this value. Semicolons also separate lines.<br><br>"
                 "<b>Area</b>: required, and at most the size under Advanced parameters, because the public Overpass servers are "
@@ -138,7 +139,8 @@ class OsmFilter(CarriesMetadata, QgsProcessingAlgorithm):
             crs = wgs84
         keys, keep_all = osm.keys_of(lines), self.parameterAsBoolean(parameters, self.ALL_TAGS, context)
         fields = QgsFields()
-        for name in ["osm_id", "name"] + [k for k in keys if k != "name"] + (["other_tags"] if keep_all else []):
+        parts = osm.has_parts(lines)
+        for name in ["osm_id"] + (["part"] if parts else []) + ["name"] + [k for k in keys if k != "name"] + (["other_tags"] if keep_all else []):
             fields.append(QgsField(name, STRING))
         kind, wkb = SINK_TYPES[geometry]
         sink, dest = self.parameterAsSink(parameters, self.OUTPUT, context, fields, wkb, crs)
@@ -163,10 +165,12 @@ class OsmFilter(CarriesMetadata, QgsProcessingAlgorithm):
                 g.transform(transform)
                 if geometry != "points":
                     g.convertToMultiType()
+                elif layer_name == "multipolygons":
+                    g = g.pointOnSurface()
                 out = QgsFeature(fields)
                 out.setGeometry(g)
                 rest = {k: v for k, v in tags.items() if k not in keys and k != "name"}
-                out.setAttributes([oid, tags.get("name")] + [tags.get(k) for k in keys if k != "name"]
+                out.setAttributes([oid] + ([osm.part_of(tags, lines)] if parts else []) + [tags.get("name")] + [tags.get(k) for k in keys if k != "name"]
                                   + ([",".join(f'"{k}"=>"{v}"' for k, v in sorted(rest.items()))] if keep_all else []))
                 sink.addFeature(out, QgsFeatureSink.FastInsert)
                 kept += 1
