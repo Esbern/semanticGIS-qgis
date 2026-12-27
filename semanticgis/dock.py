@@ -290,6 +290,8 @@ class SemanticGisDock(QDockWidget):
         services = self._service_items(item, dataset, leaf_id)
         self._share_items(item, dataset, leaf_id)
         for number, tool in enumerate(getattr(dataset, "tools", [])):
+            if tool.get("leaf") and leaf_id and tool["leaf"] != leaf_id:     # a leaf's filter (OpenStreetMap): under that leaf only
+                continue
             item.appendRow(self._item(f"⚙ {tool['title']}", ("tool", dataset.id, number), tool.get("description", "") + "\nDouble-click opens the tool."))
         if not services and not item.hasChildren():
             if not page_only:
@@ -821,7 +823,12 @@ class SemanticGisDock(QDockWidget):
                                                 "and check that the Processing plugin is on.", Qgis.MessageLevel.Warning)
             return None
         import processing
-        return processing.execAlgorithmDialog(tool["algorithm"], dict(tool.get("parameters") or {}))
+        parameters = dict(tool.get("parameters") or {})
+        if tool.get("extent") == "view" and "EXTENT" not in parameters:     # data of the world (OpenStreetMap): the map's view
+            e, crs = self.iface.mapCanvas().extent(), QgsProject.instance().crs().authid()
+            if not e.isEmpty():
+                parameters["EXTENT"] = f"{e.xMinimum()},{e.xMaximum()},{e.yMinimum()},{e.yMaximum()}" + (f" [{crs}]" if crs else "")
+        return processing.execAlgorithmDialog(tool["algorithm"], parameters)
 
     def _run_layer_task(self, title, build, place):
         """Build a layer in a background task (it talks to a server), add it on the main thread."""
