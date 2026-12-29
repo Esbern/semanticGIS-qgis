@@ -391,6 +391,7 @@ class Catalogue:
                     services=[make_service(s) for s in d.get("services", [])], owner=register["title"],
                     attribution=make_attribution(d.get("attribution")),
                 )
+                dataset.scope = (d.get("scope") or {}).get("area")      # the area it is about (dataset-scopes.json)
                 self.datasets[dataset.id] = dataset
                 items.append(dataset)
             self.datafordeler.append({"title": register["title"], "page": register.get("page"), "datasets": items})
