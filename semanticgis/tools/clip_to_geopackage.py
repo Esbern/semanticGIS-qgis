@@ -1,5 +1,6 @@
 """Clip project layers to one GeoPackage: every (visible) vector layer clipped to a study area and saved, with its
-style, as a table in one GeoPackage; raster layers optionally as GeoTIFFs beside it.
+style, as a table in one GeoPackage; raster layers optionally as GeoTIFFs beside it. Optionally each clipped layer is also
+saved as a snapshot in a SemanticGIS folder (snapshot.py), described from the layer it was clipped from.
 
 A study area for a project is usually a few hundred metres across, while the layers come from national
 services. Clipping each one by hand (and restyling the result) is the slow, error-prone part for beginners;
@@ -10,7 +11,7 @@ import re
 
 from qgis.core import (
     QgsCoordinateTransform, QgsMapLayer, QgsProcessing, QgsProcessingAlgorithm, QgsProcessingException,
-    QgsProcessingParameterBoolean, QgsProcessingParameterFileDestination, QgsProcessingParameterVectorLayer,
+    QgsProcessingParameterBoolean, QgsProcessingParameterEnum, QgsProcessingParameterFileDestination, QgsProcessingParameterVectorLayer,
     QgsProcessingUtils, QgsProject, QgsRasterFileWriter, QgsRasterLayer, QgsRasterPipe, QgsReadWriteContext,
     QgsVectorFileWriter, QgsVectorLayer,
 )
@@ -105,8 +106,8 @@ def write_raster(layer, rect, crs, res, path, transform_context, options=("COMPR
 
 
 class ClipToGeoPackage(CarriesMetadata, QgsProcessingAlgorithm):
-    AREA, ONLY_VISIBLE, SKIP_EMPTY, SAVE_STYLES, INCLUDE_RASTERS, LOAD_RESULT, OUTPUT = (
-        "AREA", "ONLY_VISIBLE", "SKIP_EMPTY", "SAVE_STYLES", "INCLUDE_RASTERS", "LOAD_RESULT", "OUTPUT")
+    AREA, ONLY_VISIBLE, SKIP_EMPTY, SAVE_STYLES, INCLUDE_RASTERS, LOAD_RESULT, OUTPUT, FOLDER = (
+        "AREA", "ONLY_VISIBLE", "SKIP_EMPTY", "SAVE_STYLES", "INCLUDE_RASTERS", "LOAD_RESULT", "OUTPUT", "FOLDER")
 
     def name(self): return "cliptogeopackage"
     def displayName(self): return "Clip project layers to one GeoPackage"
@@ -124,6 +125,10 @@ class ClipToGeoPackage(CarriesMetadata, QgsProcessingAlgorithm):
                 "<b>Rasters</b> (optional): height models and other data rasters, also WCS layers, are cut to the "
                 "study area's rectangle and saved as GeoTIFFs in a folder next to the GeoPackage "
                 "(&lt;name&gt;_rasters). Map pictures (WMS, WMTS, XYZ basemaps) are not data and are skipped.<br><br>"
+                "<b>SemanticGIS folder</b> (optional): each clipped layer is also saved there as a snapshot "
+                "(GeoParquet or Cloud Optimized GeoTIFF with its description), so it shows in the SemanticGIS panel; a layer "
+                "loaded from the panel is listed under its dataset as <i>your copy</i>. Make a folder a SemanticGIS folder in "
+                "SemanticGIS Settings › Sources › Add source › Local folder.<br><br>"
                 "Layers keep their own CRS; layer names become valid table names (æ → ae, spaces → _).")
 
     def initAlgorithm(self, config=None):
@@ -135,6 +140,12 @@ class ClipToGeoPackage(CarriesMetadata, QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterBoolean(self.INCLUDE_RASTERS, "Also clip raster layers (to GeoTIFF)", False))
         self.addParameter(QgsProcessingParameterBoolean(self.LOAD_RESULT, "Add the clipped layers to the project", True))
         self.addParameter(QgsProcessingParameterFileDestination(self.OUTPUT, "GeoPackage", "GeoPackage (*.gpkg)"))
+        from ..sources import save_targets
+
+        self.targets = save_targets()
+        self.addParameter(QgsProcessingParameterEnum(
+            self.FOLDER, "Also save each layer as a snapshot in a SemanticGIS folder",
+            ["No, only the GeoPackage"] + [f"{t.name} ({t.address})" for t in self.targets], defaultValue=0))
 
     def processAlgorithm(self, parameters, context, feedback):
         import processing
@@ -218,13 +229,41 @@ class ClipToGeoPackage(CarriesMetadata, QgsProcessingAlgorithm):
 
         if not self.written:
             raise QgsProcessingException("No layers were written.")
+        choice = self.parameterAsEnum(parameters, self.FOLDER, context)
+        self.saved = self.save_snapshots(self.targets[choice - 1].address, gpkg, area, feedback) if 0 < choice <= len(self.targets) else []
         self.gpkg = gpkg
         feedback.pushInfo(f"Done: {len(self.written)} layer(s) in {gpkg}"
                           + (f", {len(self.written_rasters)} raster(s) in {raster_dir}" if self.written_rasters else ""))
         return {self.OUTPUT: gpkg}
 
+    def save_snapshots(self, folder, gpkg, area, feedback):
+        """Each written layer (and raster) as a snapshot in the SemanticGIS folder, described from its input layer."""
+        from ..snapshot import current_catalogue, layer_defaults, save_snapshot
+
+        catalogue, saved = current_catalogue(), []
+        how = f"clipped to the study area {area.name()} with {self.displayName()}"
+        outputs = [(QgsVectorLayer(f"{gpkg}|layername={t}", name, "ogr"), t) for t, name in self.written]
+        outputs += [(QgsRasterLayer(p, name), p) for p, name in self.written_rasters]
+        feedback.pushInfo(f"Saving snapshots in {folder} …")
+        for layer, key in outputs:
+            source = self.sources[key]
+            d = layer_defaults(source, catalogue)
+            title = source.name()                 # as in the Layers panel; the dataset's own title is in derived_from
+            try:
+                name, snap, *_ = save_snapshot(layer, folder, title, d["description"], d["leaves"], d["licence"],
+                                               d["attribution"], d["derived_from"], describe_from=source, how=how)
+            except Exception as error:          # one layer that cannot be saved does not stop the others
+                feedback.reportError(f"  snapshot of {source.name()} not saved: {error}")
+                continue
+            saved.append(snap)
+            feedback.pushInfo(f"  → datasets/{name}/{os.path.basename(snap)}")
+        return saved
+
     def postProcessAlgorithm(self, context, feedback):
         """Adding layers to the project happens on the main thread."""
+        if getattr(self, "saved", None):
+            from ..snapshot import refresh_panel
+            refresh_panel()
         gpkg = getattr(self, "gpkg", None)
         if gpkg and getattr(self, "load_result", False):
             vectors = [(t, QgsVectorLayer(f"{gpkg}|layername={t}", name, "ogr")) for t, name in self.written]

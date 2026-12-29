@@ -117,9 +117,10 @@ def write_raster(layer, path, rect):
 # -- describing it ------------------------------------------------------------------------------------------------------
 
 def save_snapshot(layer, folder, title, description="", leaves=(), licence="", attribution="", derived_from=None,
-                  extent_kind="layer", extent=None, area=None, today=None):
+                  extent_kind="layer", extent=None, area=None, today=None, describe_from=None, how=None):
     """Write the copy and its description into a SemanticGIS folder. `extent` is in the layer's CRS (map view or the
-    study area's box); `area` (a polygon layer) clips vectors. Returns (dataset name, snapshot folder, data file,
+    study area's box); `area` (a polygon layer) clips vectors. A tool that saves a layer it has made (already clipped)
+    passes the layer it was made from as `describe_from` (its metadata and history) and says `how` it was made. Returns (dataset name, snapshot folder, data file,
     the copy's metadata)."""
     if not S.is_semanticgis_folder(folder):
         raise SnapshotError("The folder is not a SemanticGIS folder (no catalog.json). Make it one in Settings › Sources.")
@@ -151,9 +152,10 @@ def save_snapshot(layer, folder, title, description="", leaves=(), licence="", a
 
     from .provenance import merged, redact, step
 
-    how = {"layer": "the whole layer", "view": "the features in the map view" if vector else "the map view",
+    how = how or {"layer": "the whole layer", "view": "the features in the map view" if vector else "the map view",
            "area": "clipped to the study area" if vector else "the study area's bounding box"}[extent_kind]
-    md = step(merged([layer]), TOOL, f"{how}, into {os.path.basename(folder.rstrip('/'))}/datasets/{name}/{stamp}", [layer], abstract=False)
+    origin = describe_from or layer
+    md = step(merged([origin]), TOOL, f"{how}, into {os.path.basename(folder.rstrip('/'))}/datasets/{name}/{stamp}", [origin], abstract=False)
     bbox = wgs84_bbox(info["extent"], info["crs"])
     asset = {"href": os.path.basename(data), "type": info["media"], "roles": ["data"], "title": title,
              "semanticgis:layers": [{"name": name, **({"table:row_count": info["rows"]} if info["rows"] is not None else {}),
@@ -169,7 +171,7 @@ def save_snapshot(layer, folder, title, description="", leaves=(), licence="", a
             "title": title, "datetime": f"{date}T00:00:00Z", "description": description,
             "license": licence or "not-decided", "semanticgis:attribution": attribution,
             "proj:code": info["crs"].authid() or None, "semanticgis:extent": extent_kind,
-            "semanticgis:source_layer": redact(layer.name()),
+            "semanticgis:source_layer": redact(origin.name()),
             "semanticgis:history": [redact(h) for h in md.history()],
             **({"semanticgis:derived_from": derived} if derived else {}),
         },
@@ -203,6 +205,50 @@ def save_snapshot(layer, folder, title, description="", leaves=(), licence="", a
         catalog.setdefault("links", []).append(child)
         S.write_json(catalog_path, catalog)
     return name, snap_dir, data, md
+
+
+class Original:
+    """The catalogue dataset a layer was loaded from, when no catalogue is at hand (id and title are what is recorded)."""
+
+    def __init__(self, id, title):
+        self.id, self.title = id, title
+
+
+def layer_defaults(layer, catalogue=None):
+    """What a snapshot of this layer is described with, from its metadata and the panel's properties: title,
+    description, leaves, licence, attribution, derived_from (a catalogue dataset, or None)."""
+    md = layer.metadata()
+    dataset_id = layer.customProperty(PROPERTY_PREFIX + "dataset") or ""
+    original = catalogue.datasets.get(dataset_id) if catalogue and dataset_id else None
+    if original is not None and getattr(original, "source", None):        # a copy of a copy: the first original
+        original = catalogue.datasets.get(getattr(original, "derived_from", None) or "")
+    if original is None and dataset_id.startswith("sgis-"):
+        original = Original(dataset_id, md.title() or layer.name())
+    leaf = layer.customProperty(PROPERTY_PREFIX + "leaf") or ""
+    leaves = [leaf] if leaf else list(getattr(original, "leaves", []) or [])
+    return {"title": md.title() or layer.name(), "description": md.abstract(), "leaves": leaves,
+            "licence": (list(md.licenses()) or [""])[0], "attribution": (list(md.rights()) or [""])[0], "derived_from": original}
+
+
+def current_catalogue():
+    """The panel's catalogue, if the plugin is running (for tools)."""
+    try:
+        from qgis.utils import plugins
+        plugin = next((p for name, p in plugins.items() if name.lower().startswith("semanticgis")), None)
+        return plugin.dock.catalogue if plugin is not None and plugin.dock is not None else None
+    except Exception:
+        return None
+
+
+def refresh_panel():
+    """Read the sources again in the panel (after a tool saved into a SemanticGIS folder)."""
+    try:
+        from qgis.utils import plugins
+        plugin = next((p for name, p in plugins.items() if name.lower().startswith("semanticgis")), None)
+        if plugin is not None and plugin.dock is not None:
+            plugin.dock.reload()
+    except Exception:
+        pass
 
 
 # -- the dialog ---------------------------------------------------------------------------------------------------------
