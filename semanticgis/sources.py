@@ -248,26 +248,42 @@ def read_source(source, today=None, reader=read_text):
     return content
 
 
-def walk(base, path, doc, documents, problems, reader, depth=0):
-    """Follow a catalogue's child and item links (inside the source only), collecting its STAC documents by path."""
+def walk(base, path, doc, documents, problems, reader):
+    """Follow a catalogue's child and item links (inside the source only), level by level, reading each level's files in
+    parallel (a share over a VPN answers slowly), and collect its STAC documents by path."""
+    from concurrent.futures import ThreadPoolExecutor
+
     documents[path] = doc
-    if depth > 5:
-        return
-    for link in doc.get("links") or []:
-        if link.get("rel") not in ("child", "item") or len(documents) >= MAX_FILES:
-            continue
-        rel = inside(path, link.get("href"))
-        if rel is None or rel.lower().startswith("https://"):
-            problems.append(f"{path}: the link {text(link.get('href'), 200)!r} points outside the source; not read.")
-            continue
-        if rel in documents:
-            continue
-        try:
-            child = json.loads(reader(gdal_path(base, rel)))
-        except (SourceError, OSError, ValueError) as error:
-            problems.append(f"{rel}: could not be read ({text(error, 200)}).")
-            continue
-        walk(base, rel, child, documents, problems, reader, depth + 1)
+    level = [path]
+    for _ in range(6):
+        wanted = []
+        for parent in level:
+            for link in documents[parent].get("links") or []:
+                if link.get("rel") not in ("child", "item"):
+                    continue
+                rel = inside(parent, link.get("href"))
+                if rel is None or rel.lower().startswith("https://"):
+                    problems.append(f"{parent}: the link {text(link.get('href'), 200)!r} points outside the source; not read.")
+                elif rel not in documents and rel not in wanted and len(documents) + len(wanted) < MAX_FILES:
+                    wanted.append(rel)
+        if not wanted:
+            return
+
+        def fetch(rel):
+            try:
+                return rel, json.loads(reader(gdal_path(base, rel))), None
+            except (SourceError, OSError, ValueError) as error:
+                return rel, None, error
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(fetch, wanted))
+        level = []
+        for rel, child, error in results:
+            if error is not None or not isinstance(child, dict):
+                problems.append(f"{rel}: could not be read ({text(error or 'not a JSON object', 200)}).")
+                continue
+            documents[rel] = child
+            level.append(rel)
 
 
 def scan_folder(base, documents, problems, reader):
@@ -417,9 +433,12 @@ def summary(content):
 
 # -- into the catalogue ------------------------------------------------------------------------------------------------
 
-def leaf_problems(content, known):
-    """Report datasets whose leaves the catalogue does not know (they are listed under Not placed)."""
+def leaf_problems(content, known, datasets=()):
+    """Report datasets whose leaves the catalogue does not know (they are listed under Not placed). A dataset with the
+    sgis_id of a catalogue dataset (in `datasets`) takes the catalogue's leaves and is not checked."""
     for d in content.datasets:
+        if d["sgis_id"] and d["sgis_id"] in datasets:
+            continue
         unknown = [l for l in d["leaves"] if l not in known]
         if unknown:
             placed = len(unknown) < len(d["leaves"])
@@ -438,7 +457,7 @@ def attach(catalogue, source, content):
     from .catalogue import make_service
 
     mine = []
-    leaf_problems(content, catalogue.leaves)
+    leaf_problems(content, catalogue.leaves, catalogue.datasets)
     for d in content.datasets:
         snapshots = []
         for s in d["snapshots"]:
@@ -453,7 +472,8 @@ def attach(catalogue, source, content):
                               "source": source.id, "source_name": source.name, "source_type": source.type})
         known = catalogue.datasets.get(d["sgis_id"]) if d["sgis_id"] else None
         if known is not None and not getattr(known, "source", None):
-            known.share = [s for s in known.share if s.get("source") != source.id] + snapshots
+            listed = {s["snapshot"] for s in known.share if not s.get("source")}     # e.g. the RUC share, from the catalogue
+            known.share = [s for s in known.share if s.get("source") != source.id] + [s for s in snapshots if s["snapshot"] not in listed]
             mine.append(known)
             continue
         leaves = [l for l in d["leaves"] if l in catalogue.leaves]

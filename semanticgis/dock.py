@@ -262,7 +262,7 @@ class SemanticGisDock(QDockWidget):
 
     def open_settings(self):
         profiles = self.catalogue.access_profiles if self.catalogue else KEYS.profiles
-        if SettingsDialog(profiles, self, set(self.catalogue.leaves) if self.catalogue else None).exec():
+        if SettingsDialog(profiles, self, *((set(self.catalogue.leaves), set(self.catalogue.datasets)) if self.catalogue else ())).exec():
             self.reload()
 
     # -- tree ----------------------------------------------------------------------

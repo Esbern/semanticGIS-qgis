@@ -218,9 +218,9 @@ class SourceDialog(QDialog):
         "local": "A folder on this computer that holds a catalog.json, or snapshot.json files in datasets/<name>/<date>/.",
     }
 
-    def __init__(self, kind, taken, parent=None, leaves=None):
+    def __init__(self, kind, taken, parent=None, leaves=None, datasets=()):
         super().__init__(parent)
-        self.kind, self.taken, self.checked, self.leaves = kind, taken, None, leaves
+        self.kind, self.taken, self.checked, self.leaves, self.datasets = kind, taken, None, leaves, datasets
         self.setWindowTitle(f"Add source: {sources_mod.TYPES[kind]}")
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
@@ -313,7 +313,7 @@ class SourceDialog(QDialog):
             self.name.setText(content.name if content.name != "" else "Source")
         content.name = content.name or self.name.text()
         if self.leaves:
-            sources_mod.leaf_problems(content, self.leaves)
+            sources_mod.leaf_problems(content, self.leaves, self.datasets)
         self.checked = content
         self.result.setText(sources_mod.summary(content) + ("" if content.datasets else ": nothing to add"))
         self.problems.setPlainText("\n".join(content.problems))
@@ -334,9 +334,9 @@ class SourceDialog(QDialog):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, profiles, parent=None, leaves=None):
+    def __init__(self, profiles, parent=None, leaves=None, datasets=()):
         super().__init__(parent)
-        self.leaves = leaves                     # the catalogue's leaf ids, to check a new source's datasets against
+        self.leaves, self.datasets = leaves, datasets    # the catalogue's leaf and dataset ids, to check a new source against
         self.setWindowTitle("SemanticGIS settings")
         self.setMinimumWidth(560)
         self.unlocked = KEYS.loaded or KEYS.load(prompt=True)
@@ -464,7 +464,7 @@ class SettingsDialog(QDialog):
             self.source_list.addItem(item)
 
     def _add_source(self, kind):
-        dialog = SourceDialog(kind, {s.id for s in self.sources}, self, self.leaves)
+        dialog = SourceDialog(kind, {s.id for s in self.sources}, self, self.leaves, self.datasets)
         if not dialog.exec():
             return
         source, secret, user = dialog.value()
