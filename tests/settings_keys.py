@@ -71,6 +71,12 @@ for profile_id, value in live.items():
     expect(f"{profile_id}: good key", KEYS.test(profiles[profile_id], value), "ok")
     expect(f"{profile_id}: wrong key", KEYS.test(profiles[profile_id], "wrong0000wrong"), "wrong")
 
+if live["carto"]:   # as in QGIS: the key stored and added to requests; the comparison tile must still go without it
+    KEYS._keys = {"carto": live["carto"]}; KEYS.install()
+    expect("carto: good key while a key is stored", KEYS.test(profiles["carto"], live["carto"]), "ok")
+    expect("carto: wrong key while a key is stored", KEYS.test(profiles["carto"], "wrong0000wrong"), "wrong")
+    KEYS.uninstall()
+
 if live["datafordeler"]:   # a stored key the provider refuses: one warning, and the row says so
     warnings = []
     KEYS._keys = {"datafordeler": "wrong0000wrong"}; KEYS._warned = set(); KEYS.install(); KEYS.watch(warnings.append)

@@ -26,6 +26,7 @@ KEY_IDS = "semanticgis/key_ids"            # profiles with a stored key (the enc
 ENCRYPTED = "semanticgis/keys_encrypted"
 EXPIRES = "semanticgis/key_expires/"     # <profile id> -> ISO date
 STATUS = "semanticgis/key_status/"       # <profile id> -> "<state>|<ISO date>"
+NO_KEY = b"X-SemanticGIS-No-Key"         # a request that must go without the user's key (the key test's comparison)
 WARN_DAYS = 2                            # warn this many days before a key expires
 STATES = {"ok": "works", "wrong": "wrong key (refused, 401)", "refused": "not allowed for this service (403)",
           "failed": "could not be tested (no answer)", "untested": "not tested (the provider gives no way to test a key)"}
@@ -177,8 +178,10 @@ class KeyStore:
 
         if not profile.test_url or not key:
             return "untested"
-        def get(url):
+        def get(url, bare=False):
             request = QNetworkRequest(QUrl(url))
+            if bare:
+                request.setRawHeader(NO_KEY, b"1")
             request.setTransferTimeout(timeout * 1000)
             blocking = QgsBlockingNetworkRequest()
             blocking.get(request, True)
@@ -188,7 +191,7 @@ class KeyStore:
 
         code, body = get(with_params(profile.test_url, **{profile.param: key}))
         if code == 200 and profile.test_placeholder:     # a wrong key gets the no-key placeholder, also with 200
-            plain_code, plain = get(profile.test_url)
+            plain_code, plain = get(profile.test_url, bare=True)
             return "wrong" if plain_code == 200 and plain == body else "ok" if plain_code else "failed"
         return {200: "ok", 401: "wrong", 403: "refused"}.get(code, "failed")
 
@@ -273,6 +276,9 @@ class KeyStore:
 
     def preprocess(self, request):
         """Add the matching profile's key to a request (QGIS request preprocessor; any thread)."""
+        if request.hasRawHeader(NO_KEY):
+            request.setRawHeader(NO_KEY, b"")      # sent without the header's value; no key added
+            return
         url = request.url()
         host = url.host().lower()
         for profile in list(self.profiles.values()):
