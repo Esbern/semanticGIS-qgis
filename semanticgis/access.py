@@ -130,6 +130,9 @@ class KeyStore:
         from .share import configure
 
         configure(self._keys.get(SHARE + "-link"), self._keys.get(SHARE))
+        from .sources import configure_all, load_sources
+
+        configure_all(load_sources(), self)         # the user's own sources: each login for its own address
 
     def key(self, profile_id):
         return self._keys.get(profile_id, "")

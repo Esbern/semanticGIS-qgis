@@ -6,6 +6,7 @@ SPHERE provenance (leaf, dataset, service) as layer custom properties, so a save
 still knows where each layer came from.
 """
 
+import os
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 PREFERRED_CRS = "EPSG:25832"
@@ -137,9 +138,13 @@ def layer_source(service, only_in_view=True, preferred_crs=PREFERRED_CRS, filter
         from .share import LINK, source
 
         provider = "gdal" if getattr(service, "kind", "vector") == "raster" else "ogr"
+        sublayer = getattr(service, "sublayer", "")                    # one table of a GeoPackage with several
+        suffix = f"|layername={sublayer}" if sublayer and provider == "ogr" else ""
         if service.url.startswith(("https://", "http://")):           # a file on the web, not on the share
-            return "/vsicurl/" + service.url, provider
-        return source(KEYS.key(LINK), service.url), provider
+            return "/vsicurl/" + service.url + suffix, provider
+        if service.url.startswith("/vsi") or os.path.isabs(service.url):   # a file in a source (sources.py made the path)
+            return service.url + suffix, provider
+        return source(KEYS.key(LINK), service.url) + suffix, provider
     raise ValueError(f"Service type {service.type} cannot be loaded as a layer")
 
 

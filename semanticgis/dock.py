@@ -25,6 +25,7 @@ from qgis.PyQt.QtWidgets import (
 from .access import KEYS
 from .attribution import LAYOUT_EXPRESSION, STATUS_NOTE, copy_layer_attributions
 from . import legends
+from . import sources as sources_mod
 from .catalogue_v2 import KINDS, LINK_NOTE, SCALES, SHARE, around, canvas_home, concerns
 from .catalogue import DEFAULT_BASE_URL, CatalogueError, load_catalogue
 from .layers import (
@@ -175,8 +176,11 @@ class SemanticGisDock(QDockWidget):
         cache_dir = os.path.join(QgsApplication.qgisSettingsDirPath(), "semanticgis", "cache-v2")
         self.status.setText(f"Loading catalogue from {source}…")
 
+        my_sources = sources_mod.load_sources()
+        sources_mod.configure_all(my_sources, KEYS)      # here: the key store is read on the main thread
+
         def task_function(task):
-            return load_catalogue(source, cache_dir)
+            return (*load_catalogue(source, cache_dir), sources_mod.read_all(my_sources))
 
         def on_finished(exception, result=None):
             if exception is not None:
@@ -184,7 +188,8 @@ class SemanticGisDock(QDockWidget):
                 self.status.setText(message)
                 self.iface.messageBar().pushMessage("SemanticGIS", message, Qgis.MessageLevel.Critical)
                 return
-            self.catalogue, from_cache = result
+            self.catalogue, from_cache, read = result
+            self._attach_sources(my_sources, read)
             legends.LEGENDS.clear()
             legends.LEGENDS.update(getattr(self.catalogue, "legends", {}))
             KEYS.set_profiles(self.catalogue.access_profiles)
@@ -204,6 +209,50 @@ class SemanticGisDock(QDockWidget):
         self._task = QgsTask.fromFunction("Load SemanticGIS catalogue", task_function, on_finished=on_finished)
         QgsApplication.taskManager().addTask(self._task)
 
+    def _attach_sources(self, my_sources, read):
+        """Put the sources' datasets into the catalogue; say which could not be read."""
+        self.sources = []
+        for source in my_sources:
+            content, error = read.get(source.id, (None, "not read"))
+            datasets = sources_mod.attach(self.catalogue, source, content) if content else []
+            self.sources.append((source, content, error, datasets))
+            if error:
+                when = f" Using the copy read on {content.read_on}." if content else ""
+                self.iface.messageBar().pushMessage("SemanticGIS", f"Source {source.name} could not be read: {error}.{when}",
+                                                    Qgis.MessageLevel.Warning, 10)
+
+    def _sources_branch(self):
+        """Your sources (Settings › Sources), each with its datasets, those it could not place and its problems."""
+        if not getattr(self, "sources", None):
+            return None
+        top = self._top("Your sources", "Places you added in SemanticGIS Settings › Sources: their datasets")
+        for source, content, error, datasets in self.sources:
+            label = sources_mod.summary(content) if content else f"{source.name}, not read"
+            label += f" (copy of {content.read_on})" if content and content.from_copy else ""
+            tip = "\n".join(filter(None, [f"{sources_mod.TYPES[source.type]}: {sources_mod.display(source)}", error and f"Not read now: {error}"]))
+            item = self._item(label, ("source", source.id), tip)
+            placed = [d for d in datasets if d.leaves]
+            for dataset in placed:
+                ds_item = self._dataset_item(dataset)
+                if ds_item is not None:
+                    item.appendRow(ds_item)
+            unplaced = [d for d in datasets if not d.leaves]
+            if unplaced:
+                group = self._item(f"{sources_mod.NOT_PLACED} ({len(unplaced)})", ("note",),
+                                   "Datasets whose semanticgis:leaves name no leaf of the catalogue")
+                for dataset in unplaced:
+                    ds_item = self._dataset_item(dataset)
+                    if ds_item is not None:
+                        group.appendRow(ds_item)
+                item.appendRow(group)
+            if content and content.problems:
+                group = self._item(f"Problems ({len(content.problems)})", ("note",), "What the source's catalogue lacks or gets wrong")
+                for problem in content.problems:
+                    group.appendRow(self._item(problem, ("note",), problem))
+                item.appendRow(group)
+            top.appendRow(item)
+        return top
+
     def _edit_key(self, profile):
         """The panel's 'Set your key…': the key dialog for that provider alone, stored at once."""
         from .settings import edit_key
@@ -213,7 +262,7 @@ class SemanticGisDock(QDockWidget):
 
     def open_settings(self):
         profiles = self.catalogue.access_profiles if self.catalogue else KEYS.profiles
-        if SettingsDialog(profiles, self).exec():
+        if SettingsDialog(profiles, self, set(self.catalogue.leaves) if self.catalogue else None).exec():
             self.reload()
 
     # -- tree ----------------------------------------------------------------------
@@ -289,7 +338,7 @@ class SemanticGisDock(QDockWidget):
         if not self._in_area(dataset):
             return None
         preferred = self._preferred(dataset)
-        tip = dataset.page + (f"\nDouble-click adds the preferred service ({preferred.type.upper()}"
+        tip = (dataset.page or getattr(dataset, "description", "")[:300]) + (f"\nDouble-click adds the preferred service ({preferred.type.upper()}"
                               f"{' · ' + preferred.portal['title'] if preferred.portal else ''})" if preferred else "")
         if dataset.derivation:
             tip += "\n" + derivation_text(dataset.derivation)
@@ -313,6 +362,17 @@ class SemanticGisDock(QDockWidget):
     def _share_items(self, parent, dataset, leaf_id=None):
         """Files on the data share, one group per snapshot (a dataset can have 80 of them)."""
         for s_index, snapshot in enumerate(dataset.share):
+            if snapshot.get("source"):                     # from one of the user's sources (sources.py)
+                mark = "📁 " if snapshot["source_type"] == "local" else "🔑 "
+                tip = f"Licence: {snapshot['licence']}\nFiles in your source {snapshot['source_name']}"
+                group = self._item(f"{mark}{snapshot['source_name']}, {snapshot['snapshot']} ({len(snapshot['files'])})",
+                                   ("share", dataset.id, s_index, leaf_id), tip)
+                for f_index, f in enumerate(snapshot["files"]):
+                    rows = f" · {f.rows:,} rows" if f.rows else ""
+                    group.appendRow(self._item(f"{f.layer}{rows}", ("sharefile", dataset.id, s_index, f_index, leaf_id),
+                                               "\n".join(filter(None, [f.description, tip]))))
+                parent.appendRow(group)
+                continue
             mark = "🔑 " if KEYS.has_key(SHARE) else "🔒 "
             tip = f"Licence: {snapshot['licence']}" + ("\nNot an open licence: read the terms in the snapshot's README before use, and pass them on."
                                                       if "leveringsbetingelser" in snapshot["licence"].lower() else "")
@@ -769,6 +829,7 @@ class SemanticGisDock(QDockWidget):
             self._sphere_branch,
             self._reference_branch,
             self._basemaps_branch,
+            self._sources_branch,
         ):
             item = branch()
             if item is None:

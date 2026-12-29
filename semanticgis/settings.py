@@ -2,7 +2,8 @@
 
 - Keys: one row per access profile (from the site's access-path pages): status, expiry, Add… / Change…, which tests
   the key at once. Export for scripts shows the keys as .env lines to copy into a project; they stay in QGIS.
-- Sources: places that hold files, for now the RUC data share (link and password).
+- Sources: places that hold files: the RUC data share (link and password) first, then the user's own sources
+  (Nextcloud share, web folder, local folder; sources.py). A source is added only after its catalogue has been read and checked.
 - Advanced: catalogue source, documentation site, Test connections.
 """
 import datetime
@@ -10,13 +11,14 @@ import datetime
 from qgis.core import QgsSettings
 from qgis.PyQt.QtCore import QDate, Qt
 from qgis.PyQt.QtGui import QGuiApplication
-from qgis.PyQt.QtWidgets import (QCheckBox, QDateEdit, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QHBoxLayout,
-                                 QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout,
-                                 QWidget)
+from qgis.PyQt.QtWidgets import (QApplication, QCheckBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+                                 QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
+                                 QMessageBox, QPlainTextEdit, QPushButton, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from .access import KEYS, SHARE, SHARE_PROFILES, STATES
 from .certificates import ConnectionDialog
 from .catalogue import DEFAULT_BASE_URL
+from . import sources as sources_mod
 
 SETTINGS_PREFIX = "semanticgis/"
 DEFAULT_SITE_URL = "https://semanticgis.org/data"
@@ -207,9 +209,134 @@ class ExportDialog(QDialog):
         layout.addWidget(buttons)
 
 
-class SettingsDialog(QDialog):
-    def __init__(self, profiles, parent=None):
+class SourceDialog(QDialog):
+    """Add a source: its address and secret, then Check reads its catalogue; only a checked source can be added."""
+
+    HELP = {
+        "nextcloud": "The share's link (https://server/s/…) and its password. The link alone opens nothing.",
+        "web": "The https:// address of the folder's catalog.json. A user name and password only if the server asks for one.",
+        "local": "A folder on this computer that holds a catalog.json, or snapshot.json files in datasets/<name>/<date>/.",
+    }
+
+    def __init__(self, kind, taken, parent=None, leaves=None):
         super().__init__(parent)
+        self.kind, self.taken, self.checked, self.leaves = kind, taken, None, leaves
+        self.setWindowTitle(f"Add source: {sources_mod.TYPES[kind]}")
+        self.setMinimumWidth(560)
+        layout = QVBoxLayout(self)
+        help_text = QLabel(self.HELP[kind])
+        help_text.setWordWrap(True)
+        layout.addWidget(help_text)
+        form = QFormLayout()
+        self.address = QLineEdit()
+        self.address.setPlaceholderText({"nextcloud": "https://nc.example.org/s/…", "web": "https://…/catalog.json", "local": ""}[kind])
+        if kind == "local":
+            row = QHBoxLayout()
+            row.addWidget(self.address)
+            browse = QPushButton("Choose…")
+            browse.clicked.connect(self._browse)
+            row.addWidget(browse)
+            form.addRow("Folder", row)
+        else:
+            form.addRow("Link" if kind == "nextcloud" else "Address", self.address)
+        self.user = QLineEdit()
+        self.password = QLineEdit()
+        self.password.setEchoMode(QLineEdit.EchoMode.Password)
+        if kind == "web":
+            form.addRow("User name (if any)", self.user)
+        if kind != "local":
+            form.addRow("Password", self.password)
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("from the source's catalogue")
+        form.addRow("Name", self.name)
+        layout.addLayout(form)
+        check = QPushButton("Check")
+        check.setToolTip("Read the source's catalogue and check it")
+        check.clicked.connect(self.check)
+        row = QHBoxLayout()
+        row.addWidget(check)
+        self.result = QLabel("Not checked yet.")
+        self.result.setWordWrap(True)
+        self.result.setTextFormat(Qt.TextFormat.PlainText)
+        row.addWidget(self.result, 1)
+        layout.addLayout(row)
+        self.problems = QPlainTextEdit()
+        self.problems.setReadOnly(True)
+        self.problems.setPlaceholderText("Problems found in the catalogue are listed here.")
+        self.problems.setMaximumHeight(140)
+        layout.addWidget(self.problems)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.add = self.buttons.addButton("Add", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.add.setEnabled(False)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        for field in (self.address, self.user, self.password):
+            field.textChanged.connect(self._changed)
+
+    def _browse(self):
+        folder = QFileDialog.getExistingDirectory(self, "Folder with data", self.address.text())
+        if folder:
+            self.address.setText(folder)
+
+    def _changed(self):
+        self.checked = None
+        self.add.setEnabled(False)
+        self.result.setText("Not checked yet.")
+
+    def source(self):
+        """The source as entered (its id is made from the name once it is known)."""
+        address = self.address.text().strip()
+        return sources_mod.Source(id="", type=self.kind, name=self.name.text().strip(), address=address,
+                                  user=bool(self.user.text().strip()))
+
+    def check(self):
+        source = self.source()
+        problem = sources_mod.check_address(self.kind, source.address)
+        if not problem and self.kind == "nextcloud" and not self.password.text():
+            problem = "A Nextcloud share needs its password."
+        if problem:
+            self.result.setText(problem)
+            return False
+        source.id = "check"
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            sources_mod.configure(source, self.password.text(), self.user.text().strip())
+            content = sources_mod.read_source(source)
+        except (sources_mod.SourceError, OSError) as error:
+            self.result.setText(str(error))
+            self.problems.setPlainText("")
+            return False
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not self.name.text().strip():
+            self.name.setText(content.name if content.name != "" else "Source")
+        content.name = content.name or self.name.text()
+        if self.leaves:
+            sources_mod.leaf_problems(content, self.leaves)
+        self.checked = content
+        self.result.setText(sources_mod.summary(content) + ("" if content.datasets else ": nothing to add"))
+        self.problems.setPlainText("\n".join(content.problems))
+        self.add.setEnabled(bool(content.datasets))
+        return True
+
+    def accept(self):
+        if self.checked is None:
+            return
+        super().accept()
+
+    def value(self):
+        """(Source with a new id, secret, user name)."""
+        source = self.source()
+        source.name = source.name or self.checked.name or "Source"
+        source.id = sources_mod.new_id(source.name, self.taken)
+        return source, self.password.text(), self.user.text().strip()
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, profiles, parent=None, leaves=None):
+        super().__init__(parent)
+        self.leaves = leaves                     # the catalogue's leaf ids, to check a new source's datasets against
         self.setWindowTitle("SemanticGIS settings")
         self.setMinimumWidth(560)
         self.unlocked = KEYS.loaded or KEYS.load(prompt=True)
@@ -218,6 +345,10 @@ class SettingsDialog(QDialog):
         self.keys = {i: KEYS.key(i) for i in {**self.profiles, **SHARE_PROFILES}}
         self.expiry = {i: KEYS.expires(i) for i in self.profiles}
         self.tested = {}
+        self.sources = sources_mod.load_sources()
+        for source in self.sources:
+            for i in (source.secret_id, source.secret_id + ":user"):
+                self.keys[i] = KEYS.key(i)
 
         layout = QVBoxLayout(self)
         tabs = QTabWidget()
@@ -267,7 +398,7 @@ class SettingsDialog(QDialog):
         export = QPushButton("Export for scripts…")
         export.setToolTip("Show your keys as lines for a project's .env file, to copy and paste")
         export.setEnabled(self.unlocked)
-        export.clicked.connect(lambda: ExportDialog(KEYS.env_lines(self.keys), self).exec())
+        export.clicked.connect(lambda: ExportDialog(KEYS.env_lines(self.keys) + sources_mod.env_lines(self.sources, self.keys), self).exec())
         row = QHBoxLayout()
         row.addWidget(export)
         row.addStretch()
@@ -296,8 +427,62 @@ class SettingsDialog(QDialog):
             form.addRow(label, field)
             self.share_fields[profile_id] = field
         layout.addLayout(form)
-        layout.addStretch()
+
+        mine = QLabel("<b>Your sources</b> — folders with data and a STAC catalogue: a group's Nextcloud share, a web "
+                      "folder or a folder on this computer. Their datasets appear in the panel under their leaves and under "
+                      "<i>Your sources</i>.")
+        mine.setWordWrap(True)
+        layout.addWidget(mine)
+        self.source_list = QListWidget()
+        layout.addWidget(self.source_list)
+        row = QHBoxLayout()
+        add = QToolButton()
+        add.setText("Add source ")
+        add.setMinimumWidth(120)
+        add.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(add)
+        for kind, title in sources_mod.TYPES.items():
+            menu.addAction(title + "…", lambda k=kind: self._add_source(k))
+        later = menu.addAction("GitLab project (later)")
+        later.setEnabled(False)
+        add.setMenu(menu)
+        add.setEnabled(self.unlocked)
+        remove = QPushButton("Remove")
+        remove.clicked.connect(self._remove_source)
+        row.addWidget(add)
+        row.addWidget(remove)
+        row.addStretch()
+        layout.addLayout(row)
+        self._show_sources()
         return tab
+
+    def _show_sources(self):
+        self.source_list.clear()
+        for source in self.sources:
+            item = QListWidgetItem(f"{source.name} — {sources_mod.TYPES[source.type]} — {sources_mod.display(source)}")
+            item.setData(Qt.ItemDataRole.UserRole, source.id)
+            self.source_list.addItem(item)
+
+    def _add_source(self, kind):
+        dialog = SourceDialog(kind, {s.id for s in self.sources}, self, self.leaves)
+        if not dialog.exec():
+            return
+        source, secret, user = dialog.value()
+        self.sources.append(source)
+        self.keys[source.secret_id] = secret
+        self.keys[source.secret_id + ":user"] = user
+        self._show_sources()
+
+    def _remove_source(self):
+        item = self.source_list.currentItem()
+        if item is None:
+            return
+        source_id = item.data(Qt.ItemDataRole.UserRole)
+        for source in [s for s in self.sources if s.id == source_id]:
+            self.sources.remove(source)
+            self.keys[source.secret_id] = ""
+            self.keys[source.secret_id + ":user"] = ""
+        self._show_sources()
 
     def _advanced_tab(self):
         tab = QWidget()
@@ -350,6 +535,7 @@ class SettingsDialog(QDialog):
             except RuntimeError as error:
                 QMessageBox.warning(self, "SemanticGIS", str(error))
                 return
+            sources_mod.save_sources(self.sources)
             for profile_id in self.profiles:
                 KEYS.set_expires(profile_id, self.expiry.get(profile_id) if keys.get(profile_id) else None)
                 if profile_id in self.tested:

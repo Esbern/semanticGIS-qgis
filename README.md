@@ -74,11 +74,23 @@ The settings have three tabs (since 0.9.1-dev2):
 | Keys | Keep the keys encrypted | off: store the keys in the QGIS authentication database (master password) instead of the QGIS settings file |
 | Keys | Export for scripts… | your keys as `.env` lines (`DATAFORDELER_API_KEY=…`) to copy into a project's `.env` for scripts and notebooks; the keys themselves stay in QGIS |
 | Sources | RUC data share | the share's link and password, from your teacher |
+| Sources | Your sources | *Add source ▾*: a Nextcloud share (link + password), a web folder (address of its `catalog.json`; user name and password if the server asks) or a local folder; see *Sources* below |
 | Advanced | Catalogue source | `https://semanticgis.org/data/assets/`: base URL or local folder holding the catalogue files |
 | Advanced | Documentation site | `https://semanticgis.org/data`: used to open leaf and dataset pages |
 | Advanced | Test connections… | see SSL errors below |
 
 *Add…* / *Change…* shows how to get a key and links to the provider's page, then **tests the key** when you click OK: *works*, *wrong key* (401) or *not allowed for this service* (403); CARTO, which answers a wrong key with a placeholder tile, is tested by comparing with the tile you get without a key. A key that fails can still be saved. A provider whose keys expire (Dataforsyningen: 14 days for a private user) fills in the expiry date, which you can change or clear; the plugin warns from two days before, and once per session when the provider refuses a stored key with 401.
+
+### Sources
+
+A source is a folder with data files and a STAC catalogue in the SemanticGIS profile (`catalog.json` → `datasets/catalog.json` → `datasets/<name>/collection.json` → `datasets/<name>/<date>/snapshot.json` and its files: GeoPackage, GeoParquet, FlatGeobuf, GeoJSON, CSV, GeoTIFF/COG). *Add source* reads the catalogue first and shows what it found ("*Name*, 14 datasets, 2 problems", and the problems); only a source that has been checked can be added.
+
+- A dataset whose `semanticgis:sgis_id` is a catalogue dataset adds its snapshots to that dataset, as *📁/🔑 Source name, date*; the catalogue's title, leaves, licence and services stay as they are.
+- Any other dataset appears under its `semanticgis:leaves`, with the id `<source id>/<dataset id>`. Unknown leaves are reported, and a dataset without a known leaf is listed under *Your sources › Source › Not placed*.
+- The panel's *Your sources* branch lists each source with its datasets and its problems.
+- A local folder without `catalog.json` is read from its `collection.json` and `snapshot.json` files.
+
+Safety: a source's password is given to GDAL for the source's own address only (a redirect elsewhere goes without it) and is kept with your keys (encrypted if you chose that); *Export for scripts* includes it as `SGIS_SOURCE_<ID>=…` and `SGIS_SOURCE_<ID>_SECRET=…`. Links and files must lie inside the source (relative, no `..`) or on HTTPS; local paths and `/vsi…` addresses in a catalogue are refused. Sources are read in the background when the catalogue loads; one that cannot be read is reported and its last copy (in the QGIS profile, deleted when you remove the source) is used. A saved project contains the path of a source's file (for Nextcloud the link's code) but never the password.
 
 ### SSL errors ("The root certificate of the certificate chain is self-signed, and untrusted")
 
