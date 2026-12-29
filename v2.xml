@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugins>
-  <pyqgis_plugin name="SemanticGIS" version="0.9.1-dev6" plugin_id="semanticgis">
+  <pyqgis_plugin name="SemanticGIS" version="0.9.1-dev7" plugin_id="semanticgis">
     <description>Browse the SemanticGIS (SPHERE) data network and load its WFS, WMS and WMTS services</description>
     <about>SemanticGIS organises Danish and European geospatial data as a network of spheres, twigs and leaves: each leaf is a question you can ask of the data (for example "Which nature protection designations apply here?"). This plugin lets you browse that network or search it by question, and adds the services behind each leaf as layers. Every layer is tagged with the leaf and dataset it came from. The catalogue is published at semanticgis.org and checked against the live services.</about>
-    <version>0.9.1-dev6</version>
-    <changelog>0.9.1-dev6 The RUC data share now answers only over RUC's VPN: when a file from it, or a source on it, cannot be read, the message says to connect to the VPN.
+    <version>0.9.1-dev7</version>
+    <changelog>0.9.1-dev7 Save a snapshot: right-click a layer › Save a snapshot (SemanticGIS)… saves a copy of the whole layer, the map view or a study area (GeoParquet or Cloud Optimized GeoTIFF; a WCS such as DHM works) in a SemanticGIS folder, described as on the RUC share (collection.json, snapshot.json with date, CRS, columns and history). A copy of a catalogue dataset is listed under it in the panel as Your copy. SemanticGIS folders: Add source › Local folder offers Make it a SemanticGIS folder for a folder without a catalog.json (an empty folder no longer fails), and Save a snapshot can make a new one.
+0.9.1-dev6 The RUC data share now answers only over RUC's VPN: when a file from it, or a source on it, cannot be read, the message says to connect to the VPN.
 0.9.1-dev5 Sources are read much faster (each level of the catalogue in parallel: the RUC share over VPN in 10 s instead of 60). A source dataset that is in the catalogue is no longer reported for lacking leaves (it has the catalogue's), and a snapshot the catalogue already lists (e.g. the RUC share added as a source) is not shown twice.
 0.9.1-dev4 Your own sources (Settings › Sources › Add source): a Nextcloud share (link + password), a web folder (its catalog.json) or a folder on this computer, holding a STAC catalogue as on the RUC share. Add source reads and checks the catalogue first (name, datasets, problems). Datasets with a catalogue sgis_id get the source's files beside the RUC share's; others appear under their leaves, and all under the new panel branch Your sources (with Not placed and Problems). Passwords stay with your keys and go to the source's own address only; addresses outside the source are refused. Export for scripts includes the sources.
 0.9.1-dev3 The CARTO key test said 'wrong key' for a good key when a CARTO key was already stored: the tile it compares with, fetched without a key, was given the stored key too. It now goes without. Change… › OK tests your key again.
@@ -75,13 +76,13 @@
     <qgis_minimum_version>3.34</qgis_minimum_version>
     <qgis_maximum_version>4.99</qgis_maximum_version>
     <homepage>https://semanticgis.org</homepage>
-    <file_name>semanticgis.0.9.1-dev6.zip</file_name>
-    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.1-dev6/semanticgis/icon.svg</icon>
+    <file_name>semanticgis.0.9.1-dev7.zip</file_name>
+    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.1-dev7/semanticgis/icon.svg</icon>
     <author_name>Esbern Holmes</author_name>
-    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.1-dev6/semanticgis.0.9.1-dev6.zip</download_url>
+    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.1-dev7/semanticgis.0.9.1-dev7.zip</download_url>
     <uploaded_by>Esbern Holmes</uploaded_by>
-    <create_date>2026-12-29T15:03:03Z</create_date>
-    <update_date>2026-12-29T15:03:03Z</update_date>
+    <create_date>2026-12-29T15:48:56Z</create_date>
+    <update_date>2026-12-29T15:48:56Z</update_date>
     <experimental>False</experimental>
     <deprecated>False</deprecated>
     <tracker>https://github.com/Esbern/semanticGIS-qgis/issues</tracker>
