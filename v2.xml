@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugins>
-  <pyqgis_plugin name="SemanticGIS" version="0.9.1-dev10" plugin_id="semanticgis">
+  <pyqgis_plugin name="SemanticGIS" version="0.9.1-dev11" plugin_id="semanticgis">
     <description>Browse the SemanticGIS (SPHERE) data network and load its WFS, WMS and WMTS services</description>
     <about>SemanticGIS organises Danish and European geospatial data as a network of spheres, twigs and leaves: each leaf is a question you can ask of the data (for example "Which nature protection designations apply here?"). This plugin lets you browse that network or search it by question, and adds the services behind each leaf as layers. Every layer is tagged with the leaf and dataset it came from. The catalogue is published at semanticgis.org and checked against the live services.</about>
-    <version>0.9.1-dev10</version>
-    <changelog>0.9.1-dev10 Save a snapshot of a layer loaded from a branch without a leaf (e.g. DHM WCS from In Denmark) ticks the leaves the dataset is listed under, also through a Datafordeleren register (DHM: Elevation).
+    <version>0.9.1-dev11</version>
+    <changelog>0.9.1-dev11 Datafordeleren's register datasets (DHM, DTK, DAR, Matriklen, Skærmkortet …) know the area they are about, so the panel lists them under About Denmark instead of Area not known (with the catalogue published from 30 December 2026).
+0.9.1-dev10 Save a snapshot of a layer loaded from a branch without a leaf (e.g. DHM WCS from In Denmark) ticks the leaves the dataset is listed under, also through a Datafordeleren register (DHM: Elevation).
 0.9.1-dev9 Save a snapshot ticks the input layer's leaves also for layers made by tools or opened again from a GeoPackage (read from the layer's metadata), and finds the dataset it is a copy of the same way. Layers that Clip project layers to one GeoPackage adds to the project keep their leaf and dataset.
 0.9.1-dev8 Clip project layers to one GeoPackage can also save each clipped layer (and raster) as a snapshot in a SemanticGIS folder, described from the layer it was clipped from, so the clipped data shows in the panel (layers from the catalogue as Your copy under their dataset).
 0.9.1-dev7 Save a snapshot: right-click a layer › Save a snapshot (SemanticGIS)… saves a copy of the whole layer, the map view or a study area (GeoParquet or Cloud Optimized GeoTIFF; a WCS such as DHM works) in a SemanticGIS folder, described as on the RUC share (collection.json, snapshot.json with date, CRS, columns and history). A copy of a catalogue dataset is listed under it in the panel as Your copy. SemanticGIS folders: Add source › Local folder offers Make it a SemanticGIS folder for a folder without a catalog.json (an empty folder no longer fails), and Save a snapshot can make a new one.
@@ -79,13 +80,13 @@
     <qgis_minimum_version>3.34</qgis_minimum_version>
     <qgis_maximum_version>4.99</qgis_maximum_version>
     <homepage>https://semanticgis.org</homepage>
-    <file_name>semanticgis.0.9.1-dev10.zip</file_name>
-    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.1-dev10/semanticgis/icon.svg</icon>
+    <file_name>semanticgis.0.9.1-dev11.zip</file_name>
+    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.1-dev11/semanticgis/icon.svg</icon>
     <author_name>Esbern Holmes</author_name>
-    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.1-dev10/semanticgis.0.9.1-dev10.zip</download_url>
+    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.1-dev11/semanticgis.0.9.1-dev11.zip</download_url>
     <uploaded_by>Esbern Holmes</uploaded_by>
-    <create_date>2026-12-29T16:32:23Z</create_date>
-    <update_date>2026-12-29T16:32:23Z</update_date>
+    <create_date>2026-12-29T16:49:44Z</create_date>
+    <update_date>2026-12-29T16:49:44Z</update_date>
     <experimental>False</experimental>
     <deprecated>False</deprecated>
     <tracker>https://github.com/Esbern/semanticGIS-qgis/issues</tracker>
