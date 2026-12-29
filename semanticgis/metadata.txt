@@ -5,7 +5,7 @@ qgisMaximumVersion=4.99
 supportsQt6=True
 description=Browse the SemanticGIS (SPHERE) data network and load its WFS, WMS and WMTS services
 about=SemanticGIS organises Danish and European geospatial data as a network of spheres, twigs and leaves: each leaf is a question you can ask of the data (for example "Which nature protection designations apply here?"). This plugin lets you browse that network or search it by question, and adds the services behind each leaf as layers. Every layer is tagged with the leaf and dataset it came from. The catalogue is published at semanticgis.org and checked against the live services.
-version=0.9.1-dev13
+version=0.9.1
 author=Esbern Holmes
 email=holmes@ruc.dk
 homepage=https://semanticgis.org
@@ -17,7 +17,8 @@ tags=urban design,building heights,dhm,geodanmark,blender,wkt,copernicus,area of
 experimental=False
 hasProcessingProvider=yes
 deprecated=False
-changelog=0.9.1-dev13 Save a snapshot takes several selected layers at once: one row per layer (as in Describe this folder), one choice of what (whole, map view, study area). Each snapshot also keeps how the layer was made: its Processing steps, their settings and a script to run them again (in snapshot.json and workflow.html). The Layers panel's right-click menu has one SemanticGIS submenu (Save a snapshot, Document the workflow, Rename, Copy attribution). Clip project layers to one GeoPackage no longer saves snapshots (save its layers as snapshots instead).
+changelog=0.9.1 Stable release of the 0.9.1-dev work: Settings in tabs (Keys tested on entry with expiry warnings, Export for scripts; Sources: RUC data share, Nextcloud, web and local folders, SemanticGIS folders), Save a snapshot of one or several layers with their workflow, Describe this folder, and the SemanticGIS submenu in the Layers panel.
+    0.9.1-dev13 Save a snapshot takes several selected layers at once: one row per layer (as in Describe this folder), one choice of what (whole, map view, study area). Each snapshot also keeps how the layer was made: its Processing steps, their settings and a script to run them again (in snapshot.json and workflow.html). The Layers panel's right-click menu has one SemanticGIS submenu (Save a snapshot, Document the workflow, Rename, Copy attribution). Clip project layers to one GeoPackage no longer saves snapshots (save its layers as snapshots instead).
     0.9.1-dev12 Describe this folder: the data files already in a folder (GeoPackage tables, GeoParquet, FlatGeobuf, GeoJSON, Shapefile, CSV, GeoTIFF) are listed one per row, filled in from their metadata with what is missing marked, and saved as snapshots of datasets in the folder; the files themselves are not changed. Describing again ticks only the files changed since. From Settings › Sources › Add source › Local folder, or right-click a local folder under Your sources.
     0.9.1-dev11 Datafordeleren's register datasets (DHM, DTK, DAR, Matriklen, Skærmkortet …) know the area they are about, so the panel lists them under About Denmark instead of Area not known (with the catalogue published from 30 December 2026).
     0.9.1-dev10 Save a snapshot of a layer loaded from a branch without a leaf (e.g. DHM WCS from In Denmark) ticks the leaves the dataset is listed under, also through a Datafordeleren register (DHM: Elevation).
