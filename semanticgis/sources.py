@@ -91,7 +91,8 @@ def save_sources(sources):
 
 
 def new_id(name, taken):
-    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "source"
+    name = name.lower().translate(str.maketrans({"æ": "ae", "ø": "oe", "å": "aa", "é": "e", "ü": "u", "ö": "oe", "ä": "ae"}))
+    base = re.sub(r"[^a-z0-9]+", "-", name).strip("-")[:40] or "source"
     found, n = base, 2
     while found in taken:
         found, n = f"{base}-{n}", n + 1
@@ -102,6 +103,43 @@ def copy_folder():
     from qgis.core import QgsApplication
 
     return os.path.join(QgsApplication.qgisSettingsDirPath(), "semanticgis", "sources")
+
+
+# -- SemanticGIS folders (local sources that tools can save to) --------------------------------------------------
+
+def is_semanticgis_folder(folder):
+    return bool(folder) and os.path.isfile(os.path.join(folder, "catalog.json"))
+
+
+def init_folder(folder, name, source_id=None):
+    """Make a folder a SemanticGIS folder: catalog.json (its name and source id) and an empty datasets/catalog.json.
+    Files already in it are left as they are. Returns the catalog."""
+    if is_semanticgis_folder(folder):
+        with open(os.path.join(folder, "catalog.json"), encoding="utf-8") as f:
+            return json.load(f)
+    source_id = source_id or new_id(name, set())
+    catalog = {"type": "Catalog", "stac_version": "1.0.0", "id": source_id, "title": name,
+               "description": f"{name}: data saved with the SemanticGIS plugin.", "semanticgis:source_id": source_id,
+               "links": [{"rel": "child", "href": "datasets/catalog.json", "type": "application/json", "title": "Datasets"}]}
+    os.makedirs(os.path.join(folder, "datasets"), exist_ok=True)
+    write_json(os.path.join(folder, "catalog.json"), catalog)
+    if not os.path.isfile(os.path.join(folder, "datasets", "catalog.json")):
+        write_json(os.path.join(folder, "datasets", "catalog.json"),
+                   {"type": "Catalog", "stac_version": "1.0.0", "id": "datasets", "description": "The datasets of this folder", "links": []})
+    return catalog
+
+
+def write_json(path, doc):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def save_targets():
+    """The user's local sources that are SemanticGIS folders: where tools can save."""
+    return [s for s in load_sources() if s.type == "local" and is_semanticgis_folder(s.address)]
 
 
 # -- addresses ---------------------------------------------------------------------------------------------------------
@@ -379,9 +417,11 @@ def datasets_of(base, documents, problems):
             snapshots.append({"snapshot": text(props.get("datetime"), 40)[:10] or posixpath.basename(posixpath.dirname(path)),
                               "licence": text(props.get("license") or first("license"), 200) or "not stated", "files": files})
         sgis = first("semanticgis:sgis_id")
+        derived = first("semanticgis:derived_from")
+        derived = text(derived.get("sgis_id") if isinstance(derived, dict) else derived, 60) or None
         out.append({"id": dataset_id, "title": title or dataset_id, "description": text(first("description")),
                     "licence": text(first("license"), 200), "attribution": text(first("semanticgis:attribution", "attribution"), 500),
-                    "leaves": leaves, "sgis_id": text(sgis, 60) or None, "snapshots": [s for s in snapshots if s["files"]]})
+                    "leaves": leaves, "sgis_id": text(sgis, 60) or None, "derived_from": derived, "snapshots": [s for s in snapshots if s["files"]]})
     return out
 
 
@@ -437,7 +477,7 @@ def leaf_problems(content, known, datasets=()):
     """Report datasets whose leaves the catalogue does not know (they are listed under Not placed). A dataset with the
     sgis_id of a catalogue dataset (in `datasets`) takes the catalogue's leaves and is not checked."""
     for d in content.datasets:
-        if d["sgis_id"] and d["sgis_id"] in datasets:
+        if d["sgis_id"] and d["sgis_id"] in datasets or d.get("derived_from") in datasets and not d["leaves"]:
             continue
         unknown = [l for l in d["leaves"] if l not in known]
         if unknown:
@@ -476,7 +516,10 @@ def attach(catalogue, source, content):
             known.share = [s for s in known.share if s.get("source") != source.id] + [s for s in snapshots if s["snapshot"] not in listed]
             mine.append(known)
             continue
-        leaves = [l for l in d["leaves"] if l in catalogue.leaves]
+        original = catalogue.datasets.get(d.get("derived_from") or "")
+        if original is not None and getattr(original, "source", None):
+            original = None
+        leaves = [l for l in d["leaves"] if l in catalogue.leaves] or (list(original.leaves) if original else [])
         dataset = Dataset(id=f"{source.id}/{d['id']}", title=d["title"], page="", leaves=leaves, services=[],
                           attribution=Attribution(text=d["attribution"], status="default" if d["attribution"] else "unknown",
                                                   licence=d["licence"] or None),
@@ -484,8 +527,13 @@ def attach(catalogue, source, content):
         dataset.source, dataset.source_name, dataset.description = source.id, source.name, d["description"]
         dataset.link_status, dataset.versions, dataset.tools = {}, [], []
         catalogue.datasets[dataset.id] = dataset
+        dataset.derived_from = original.id if original else None
         for leaf_id in leaves:
-            catalogue.leaves[leaf_id].datasets.append(dataset)
+            if original is None or original not in catalogue.leaves[leaf_id].datasets:   # beside the original: once
+                catalogue.leaves[leaf_id].datasets.append(dataset)
+        if original is not None:                                  # "your copy", under the dataset it was made from
+            original.share = [s for s in original.share if s.get("copy_of") != dataset.id] + [
+                {**s, "copy_of": dataset.id} for s in snapshots]
         mine.append(dataset)
     return mine
 

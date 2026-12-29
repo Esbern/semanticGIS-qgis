@@ -366,7 +366,8 @@ class SemanticGisDock(QDockWidget):
             if snapshot.get("source"):                     # from one of the user's sources (sources.py)
                 mark = "📁 " if snapshot["source_type"] == "local" else "🔑 "
                 tip = f"Licence: {snapshot['licence']}\nFiles in your source {snapshot['source_name']}"
-                group = self._item(f"{mark}{snapshot['source_name']}, {snapshot['snapshot']} ({len(snapshot['files'])})",
+                where = f"Your copy in {snapshot['source_name']}" if snapshot.get("copy_of") else snapshot["source_name"]
+                group = self._item(f"{mark}{where}, {snapshot['snapshot']} ({len(snapshot['files'])})",
                                    ("share", dataset.id, s_index, leaf_id), tip)
                 for f_index, f in enumerate(snapshot["files"]):
                     rows = f" · {f.rows:,} rows" if f.rows else ""

@@ -88,7 +88,23 @@ A source is a folder with data files and a STAC catalogue in the SemanticGIS pro
 - A dataset whose `semanticgis:sgis_id` is a catalogue dataset adds its snapshots to that dataset, as *📁/🔑 Source name, date*; the catalogue's title, leaves, licence and services stay as they are.
 - Any other dataset appears under its `semanticgis:leaves`, with the id `<source id>/<dataset id>`. Unknown leaves are reported, and a dataset without a known leaf is listed under *Your sources › Source › Not placed*.
 - The panel's *Your sources* branch lists each source with its datasets and its problems.
-- A local folder without `catalog.json` is read from its `collection.json` and `snapshot.json` files.
+- **SemanticGIS folders.** A local folder becomes a SemanticGIS folder when it gets a `catalog.json` and an empty `datasets/catalog.json`: *Add source › Local folder* offers *Make it a SemanticGIS folder* for any folder without one (files already there are left alone), and *Save a snapshot* can make a new one. Tools that save SemanticGIS things save into such folders. A folder with snapshots but no `catalog.json` is still read from its `collection.json` and `snapshot.json` files.
+
+### Save a snapshot
+
+Right-click a layer in the Layers panel › **Save a snapshot (SemanticGIS)…** saves a copy of it in a SemanticGIS folder, in the same layout as the RUC share:
+
+```
+datasets/<title>/collection.json            the dataset: title, description, licence, attribution, leaves, derived from
+datasets/<title>/<date>/snapshot.json       this copy: date, extent, CRS, columns, rows, the layer's history
+datasets/<title>/<date>/<title>.parquet     GeoParquet (vectors) or Cloud Optimized GeoTIFF (.tif, rasters)
+```
+
+- **What:** the whole layer, the map view (vectors: the features that touch it), or a study area (a polygon layer in the project; vectors are clipped to it, rasters cut to its box). National services such as a WCS or WFS start on *the map view*. Map pictures (WMS, WMTS, tiles) are refused: they hold no data to copy.
+- **Rasters** are read through their provider at their own resolution, so a WCS (e.g. DHM terrain) works as well as a file.
+- **Described from the layer:** title, licence, attribution and leaves come from the layer's metadata and from the panel that loaded it. A layer loaded from the SemanticGIS catalogue is saved as *a copy of* that dataset (`semanticgis:derived_from`), never under its `sgis_id`, and the panel lists it under the original as *📁 Your copy in <folder>, <date>*.
+- **Never changed afterwards:** a second copy the same day is a new snapshot (`<date>-2`), and a copy with the same title is a new snapshot of the same dataset.
+- No key or password is written: the history is cleaned as in layer metadata.
 
 Safety: a source's password is given to GDAL for the source's own address only (a redirect elsewhere goes without it) and is kept with your keys (encrypted if you chose that); *Export for scripts* includes it as `SGIS_SOURCE_<ID>=…` and `SGIS_SOURCE_<ID>_SECRET=…`. Links and files must lie inside the source (relative, no `..`) or on HTTPS; local paths and `/vsi…` addresses in a catalogue are refused. Sources are read in the background when the catalogue loads; one that cannot be read is reported and its last copy (in the QGIS profile, deleted when you remove the source) is used. A saved project contains the path of a source's file (for Nextcloud the link's code) but never the password.
 

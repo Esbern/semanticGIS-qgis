@@ -7,6 +7,7 @@
 - Advanced: catalogue source, documentation site, Test connections.
 """
 import datetime
+import os
 
 from qgis.core import QgsSettings
 from qgis.PyQt.QtCore import QDate, Qt
@@ -215,7 +216,8 @@ class SourceDialog(QDialog):
     HELP = {
         "nextcloud": "The share's link (https://server/s/…) and its password. The link alone opens nothing.",
         "web": "The https:// address of the folder's catalog.json. A user name and password only if the server asks for one.",
-        "local": "A folder on this computer that holds a catalog.json, or snapshot.json files in datasets/<name>/<date>/.",
+        "local": "A folder on this computer: a SemanticGIS folder (with a catalog.json), or any folder, which you can make one. "
+                 "Save a snapshot… (right-click a layer) saves copies of layers into SemanticGIS folders.",
     }
 
     def __init__(self, kind, taken, parent=None, leaves=None, datasets=()):
@@ -260,6 +262,12 @@ class SourceDialog(QDialog):
         self.result.setTextFormat(Qt.TextFormat.PlainText)
         row.addWidget(self.result, 1)
         layout.addLayout(row)
+        self.make = QPushButton("Make it a SemanticGIS folder")
+        self.make.setToolTip("Write a catalog.json (the folder's name) and an empty datasets/catalog.json into the folder. "
+                             "Files already in it are not changed.")
+        self.make.clicked.connect(self._make)
+        self.make.setVisible(False)
+        layout.addWidget(self.make)
         self.problems = QPlainTextEdit()
         self.problems.setReadOnly(True)
         self.problems.setPlaceholderText("Problems found in the catalogue are listed here.")
@@ -281,6 +289,8 @@ class SourceDialog(QDialog):
 
     def _changed(self):
         self.checked = None
+        if hasattr(self, "make"):
+            self.make.setVisible(False)
         self.add.setEnabled(False)
         self.result.setText("Not checked yet.")
 
@@ -304,6 +314,11 @@ class SourceDialog(QDialog):
             sources_mod.configure(source, self.password.text(), self.user.text().strip())
             content = sources_mod.read_source(source)
         except (sources_mod.SourceError, OSError) as error:
+            if self.kind == "local" and not sources_mod.is_semanticgis_folder(source.address):
+                self.result.setText("This folder is not a SemanticGIS folder yet.")
+                self.make.setVisible(True)
+                self.problems.setPlainText("")
+                return False
             from .dock import SemanticGisDock
             self.result.setText(str(error) + SemanticGisDock.vpn_hint(sources_mod.base_of(source)))
             self.problems.setPlainText("")
@@ -318,8 +333,23 @@ class SourceDialog(QDialog):
         self.checked = content
         self.result.setText(sources_mod.summary(content) + ("" if content.datasets else ": nothing to add"))
         self.problems.setPlainText("\n".join(content.problems))
-        self.add.setEnabled(bool(content.datasets))
+        target = self.kind == "local" and sources_mod.is_semanticgis_folder(source.address)
+        self.make.setVisible(self.kind == "local" and not target)
+        if target and not content.datasets:
+            self.result.setText(f"{content.name}: a SemanticGIS folder, empty so far. Save a snapshot… saves layers into it.")
+        self.add.setEnabled(bool(content.datasets) or target)
         return True
+
+    def _make(self):
+        folder = self.address.text().strip()
+        name = self.name.text().strip() or os.path.basename(folder.rstrip("/\\")) or "My data"
+        try:
+            sources_mod.init_folder(folder, name)
+        except OSError as error:
+            self.result.setText(f"Could not write to the folder: {error}")
+            return
+        self.name.setText(name)
+        self.check()
 
     def accept(self):
         if self.checked is None:

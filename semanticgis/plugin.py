@@ -97,11 +97,18 @@ class SemanticGisPlugin:
         if len(layers) == 1:
             from .provenance import rename_dialog
             menu.addAction("Rename (SemanticGIS)…", lambda: rename_dialog(self.iface, layers[0]))
+            menu.addAction("Save a snapshot (SemanticGIS)…", lambda: self._save_snapshot(layers[0]))
         if layers:
             menu.addAction("Copy attribution (SemanticGIS)",
                            lambda: copy_layer_attributions(self.iface, layers, catalogue))
         menu.addAction("Copy attributions of all layers (SemanticGIS)",
                        lambda: copy_layer_attributions(self.iface, None, catalogue))
+
+    def _save_snapshot(self, layer):
+        from .snapshot import open_dialog
+
+        catalogue = self.dock.catalogue if self.dock is not None else None
+        open_dialog(self.iface, catalogue, layer, on_done=lambda: self.dock.reload() if self.dock is not None else None)
 
     def _ensure_dock(self):
         if self.dock is None:
