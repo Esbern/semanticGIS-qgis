@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugins>
-  <pyqgis_plugin name="SemanticGIS" version="0.9.1-dev1" plugin_id="semanticgis">
+  <pyqgis_plugin name="SemanticGIS" version="0.9.1-dev2" plugin_id="semanticgis">
     <description>Browse the SemanticGIS (SPHERE) data network and load its WFS, WMS and WMTS services</description>
     <about>SemanticGIS organises Danish and European geospatial data as a network of spheres, twigs and leaves: each leaf is a question you can ask of the data (for example "Which nature protection designations apply here?"). This plugin lets you browse that network or search it by question, and adds the services behind each leaf as layers. Every layer is tagged with the leaf and dataset it came from. The catalogue is published at semanticgis.org and checked against the live services.</about>
-    <version>0.9.1-dev1</version>
-    <changelog>0.9.1-dev1 OpenStreetMap by tags: OSM is one dataset of the world, so a leaf gives a tag filter instead of a layer. Under Forests, Childcare (Services), Sidewalks (Transport networks), Parks, Playgrounds, Sports facilities, Cemeteries and Green and Recreational Areas, OpenStreetMap has an entry 'Get OpenStreetMap features for … ' that opens the new Processing tool with the leaf's filter and the map's view filled in; change the filter if your question needs it. The features are fetched from Overpass for the area (at most 2,500 km²) into the project CRS, with the filter's tags as columns, and the layer's metadata records the filter, the area, the time of the data and the credit (© OpenStreetMap contributors, ODbL). Named lines (Parks: leisure=park) give a column 'part', so an aggregate leaf such as green areas says which part each feature is; childcare comes as points, also where it is mapped as grounds.
+    <version>0.9.1-dev2</version>
+    <changelog>0.9.1-dev2 Settings in three tabs. Keys: one row per provider with its status and expiry; Add…/Change… says how to get the key and tests it at once (works, wrong key, not allowed). Dataforsyningen tokens of private users last 14 days: the expiry date is filled in, and the plugin warns two days before and when a provider refuses a stored key. Export for scripts… shows the keys as .env lines to copy into a project. Sources: the RUC data share. Advanced: catalogue source, documentation site, Test connections. Right-click › Set your … key… opens the key dialog for that provider.
+0.9.1-dev1 OpenStreetMap by tags: OSM is one dataset of the world, so a leaf gives a tag filter instead of a layer. Under Forests, Childcare (Services), Sidewalks (Transport networks), Parks, Playgrounds, Sports facilities, Cemeteries and Green and Recreational Areas, OpenStreetMap has an entry 'Get OpenStreetMap features for … ' that opens the new Processing tool with the leaf's filter and the map's view filled in; change the filter if your question needs it. The features are fetched from Overpass for the area (at most 2,500 km²) into the project CRS, with the filter's tags as columns, and the layer's metadata records the filter, the area, the time of the data and the credit (© OpenStreetMap contributors, ODbL). Named lines (Parks: leisure=park) give a column 'part', so an aggregate leaf such as green areas says which part each feature is; childcare comes as points, also where it is mapped as grounds.
 0.9.0 SemanticGIS v2, now on semanticgis.org (switched 26 December 2026). The panel reads the v2 catalogue: spheres, twigs and leaves with several twigs per leaf; Registers (one dataset per class, also those fetched through GraphQL) and Organisations; an area and scale in the panel's heading show the data that cover it. New Processing tools: import a table from Danmarks Statistik, join a table to reference units (also units as they were on a date), AIS days, line density; a layer's metadata follows it through the workflow and its workflow can be documented as a report. Pages open on semanticgis.org; addresses saved by the v2 test versions (semanticgis.xyz) are forgotten. Panel name: SemanticGIS.
 0.9.0-dev28 Document the workflow of a layer: the steps name their layers ('Joined' (step 2), 'Schools' (source)) instead of their temporary addresses, and 'To run it again' is one Python script in which each step's result goes into the next. Renaming a layer (also with the Layers panel's own Rename) is noted in its metadata history; right-click › Rename (SemanticGIS)… gives a name no other layer has.
 0.9.0-dev27 Document the workflow of a layer: the report is HTML by default (opens in any browser), or PDF, or Markdown; a tool that fetched the data (the StatBank import) is listed where the work started; a service layer (WFS) is recognised however its address is written; False and 0 are shown; a result without metadata of its own gets a title and a summary. Make permanent now keeps a temporary layer's metadata in its GeoPackage (as Save Features As did).
@@ -70,13 +71,13 @@
     <qgis_minimum_version>3.34</qgis_minimum_version>
     <qgis_maximum_version>4.99</qgis_maximum_version>
     <homepage>https://semanticgis.org</homepage>
-    <file_name>semanticgis.0.9.1-dev1.zip</file_name>
-    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.1-dev1/semanticgis/icon.svg</icon>
+    <file_name>semanticgis.0.9.1-dev2.zip</file_name>
+    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.1-dev2/semanticgis/icon.svg</icon>
     <author_name>Esbern Holmes</author_name>
-    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.1-dev1/semanticgis.0.9.1-dev1.zip</download_url>
+    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.1-dev2/semanticgis.0.9.1-dev2.zip</download_url>
     <uploaded_by>Esbern Holmes</uploaded_by>
-    <create_date>2026-12-27T10:34:30Z</create_date>
-    <update_date>2026-12-27T10:34:30Z</update_date>
+    <create_date>2026-12-29T13:46:30Z</create_date>
+    <update_date>2026-12-29T13:46:30Z</update_date>
     <experimental>False</experimental>
     <deprecated>False</deprecated>
     <tracker>https://github.com/Esbern/semanticGIS-qgis/issues</tracker>
