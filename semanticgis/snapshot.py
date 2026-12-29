@@ -218,14 +218,19 @@ def layer_defaults(layer, catalogue=None):
     """What a snapshot of this layer is described with, from its metadata and the panel's properties: title,
     description, leaves, licence, attribution, derived_from (a catalogue dataset, or None)."""
     md = layer.metadata()
-    dataset_id = layer.customProperty(PROPERTY_PREFIX + "dataset") or ""
+    # The panel sets the leaf and dataset as layer properties; the metadata's keywords ("SemanticGIS": dataset id, leaf
+    # id) also survive tools that keep only the metadata and a GeoPackage opened again in another project.
+    tagged = [str(k) for k in dict(md.keywords()).get("SemanticGIS", []) if k]
+    dataset_id = layer.customProperty(PROPERTY_PREFIX + "dataset") or next((k for k in tagged if k.startswith("sgis-")), "")
     original = catalogue.datasets.get(dataset_id) if catalogue and dataset_id else None
     if original is not None and getattr(original, "source", None):        # a copy of a copy: the first original
         original = catalogue.datasets.get(getattr(original, "derived_from", None) or "")
     if original is None and dataset_id.startswith("sgis-"):
         original = Original(dataset_id, md.title() or layer.name())
-    leaf = layer.customProperty(PROPERTY_PREFIX + "leaf") or ""
-    leaves = [leaf] if leaf else list(getattr(original, "leaves", []) or [])
+    known = catalogue.leaves if catalogue else {}
+    leaves = [l for l in [layer.customProperty(PROPERTY_PREFIX + "leaf") or ""] + tagged
+              if l and not l.startswith("sgis-") and (not known or l in known)]
+    leaves = list(dict.fromkeys(leaves)) or list(getattr(original, "leaves", []) or [])
     return {"title": md.title() or layer.name(), "description": md.abstract(), "leaves": leaves,
             "licence": (list(md.licenses()) or [""])[0], "attribution": (list(md.rights()) or [""])[0], "derived_from": original}
 
@@ -284,11 +289,8 @@ class SnapshotDialog(QDialog):
         self.iface, self.catalogue, self.layer = iface, catalogue, layer
         self.setWindowTitle(f"Save a snapshot of {layer.name()}")
         self.setMinimumWidth(560)
-        md = layer.metadata()
-        dataset_id = layer.customProperty(PROPERTY_PREFIX + "dataset") or ""
-        self.original = catalogue.datasets.get(dataset_id) if catalogue else None
-        if self.original is not None and getattr(self.original, "source", None):   # a copy of a copy: keep the first original
-            self.original = catalogue.datasets.get(getattr(self.original, "derived_from", None) or "")
+        defaults = layer_defaults(layer, catalogue)
+        self.original = defaults["derived_from"]
         form = QFormLayout(self)
 
         self.folder = QComboBox()
@@ -311,25 +313,23 @@ class SnapshotDialog(QDialog):
             self.extent.setCurrentIndex(1)      # a national service: the whole layer is rarely what is meant
         form.addRow("What", self.extent)
 
-        title = md.title() or layer.name()
-        self.title = QLineEdit(title)
+        self.title = QLineEdit(defaults["title"])
         form.addRow("Title", self.title)
-        self.description = QPlainTextEdit(md.abstract())
+        self.description = QPlainTextEdit(defaults["description"])
         self.description.setPlaceholderText("What is it, how was it made, what is it for?")
         self.description.setFixedHeight(80)
         form.addRow("Description", self.description)
-        leaf = layer.customProperty(PROPERTY_PREFIX + "leaf") or ""
-        checked = [leaf] if leaf else (list(self.original.leaves) if self.original else [])
+        checked = defaults["leaves"]
         search = QLineEdit()
         search.setPlaceholderText("Search leaves…")
         self.picker = LeafPicker(catalogue.leaves if catalogue else {}, checked)
         search.textChanged.connect(self.picker.filter)
         form.addRow("Leaves", search)
         form.addRow(self.picker)
-        self.licence = QLineEdit((list(md.licenses()) or [""])[0])
+        self.licence = QLineEdit(defaults["licence"])
         self.licence.setPlaceholderText("e.g. CC-BY-4.0, or not-decided")
         form.addRow("Licence", self.licence)
-        self.attribution = QLineEdit((list(md.rights()) or [""])[0])
+        self.attribution = QLineEdit(defaults["attribution"])
         self.attribution.setPlaceholderText("Credit line for maps, e.g. Contains data from …")
         form.addRow("Attribution", self.attribution)
         note = QLabel(f"A copy of <b>{self.original.title}</b> from the SemanticGIS catalogue: listed under it as <i>your copy</i>."

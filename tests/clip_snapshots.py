@@ -88,6 +88,11 @@ expect("the problems: no attribution for own layers", sorted(p.split(":")[0] for
 processing.run("semanticgis:cliptogeopackage", {"AREA": area, "ONLY_VISIBLE": False, "LOAD_RESULT": False, "OUTPUT": os.path.join(top, "b.gpkg"), "FOLDER": 0})
 expect("'No' saves no snapshots", len(json.load(open(os.path.join(folder, "datasets", "catalog.json")))["links"]), 3)
 
+processing.run("semanticgis:cliptogeopackage", {"AREA": area, "ONLY_VISIBLE": False, "LOAD_RESULT": True, "OUTPUT": os.path.join(top, "c.gpkg"), "FOLDER": 0})
+clipped = next(l for l in QgsProject.instance().mapLayers().values() if l.source().startswith(os.path.join(top, "c.gpkg")) and l.name() == "Kindergartens")
+expect("clipped layer keeps its leaf", clipped.customProperty(PROPERTY_PREFIX + "leaf"), "surface-deposit")
+expect("clipped layer keeps its dataset", clipped.customProperty(PROPERTY_PREFIX + "dataset"), "sgis-000972")
+
 app.exitQgis()
 print("ALL OK" if not failures else f"{failures} FAILED")
 sys.exit(1 if failures else 0)

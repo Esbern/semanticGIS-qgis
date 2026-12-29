@@ -155,10 +155,17 @@ class CarriesMetadata:
 
     def carry_to(self, layers, context=None, feedback=None, inputs=None):
         """Give layers this tool added itself the carried metadata, stored in their GeoPackage."""
+        from ..provenance import properties
+
+        keep = ("leaf", "leaf_title", "dataset", "dataset_page", "attribution", "statbank_table")
         for layer in layers:
             md = self.carried_metadata(inputs)
             layer.setMetadata(md)
             persist(layer, md, feedback)
+            for source in (inputs or [])[:1]:          # its leaf and dataset, as the panel set them on the input
+                for key, value in properties(source).items():
+                    if key in keep:
+                        layer.setCustomProperty(PROPERTY_PREFIX + key, value)
 
 
 def redact_value(value):
