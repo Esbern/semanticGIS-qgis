@@ -222,6 +222,11 @@ class SemanticGisDock(QDockWidget):
                 self.iface.messageBar().pushMessage("SemanticGIS", f"Source {source.name} could not be read: {str(error).rstrip('.')}.{hint}{when}",
                                                     Qgis.MessageLevel.Warning, 10)
 
+    def _describe(self, folder):
+        from .describe import open_dialog
+        if open_dialog(folder, self.catalogue, self, self.iface) is not None:
+            self.reload()
+
     def _sources_branch(self):
         """Your sources (Settings › Sources), each with its datasets, those it could not place and its problems."""
         if not getattr(self, "sources", None):
@@ -1137,6 +1142,10 @@ class SemanticGisDock(QDockWidget):
             menu.addAction("Show web page", lambda: self._open_page(page))
         kind = data[0]
         self._key_actions(menu, data)
+        if kind == "source":
+            source = next((s for s, *_ in getattr(self, "sources", []) if s.id == data[1]), None)
+            if source is not None and source.type == "local":
+                menu.addAction("Describe files in this folder…", lambda: self._describe(source.address))
         if kind == "service":
             leaf, dataset, service = self._lookup(data)
             label = "Open download link" if service.type == "download" else "Add layer"

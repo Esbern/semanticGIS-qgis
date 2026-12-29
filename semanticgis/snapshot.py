@@ -117,7 +117,7 @@ def write_raster(layer, path, rect):
 # -- describing it ------------------------------------------------------------------------------------------------------
 
 def save_snapshot(layer, folder, title, description="", leaves=(), licence="", attribution="", derived_from=None,
-                  extent_kind="layer", extent=None, area=None, today=None, describe_from=None, how=None):
+                  extent_kind="layer", extent=None, area=None, today=None, describe_from=None, how=None, source_file=None):
     """Write the copy and its description into a SemanticGIS folder. `extent` is in the layer's CRS (map view or the
     study area's box); `area` (a polygon layer) clips vectors. A tool that saves a layer it has made (already clipped)
     passes the layer it was made from as `describe_from` (its metadata and history) and says `how` it was made. Returns (dataset name, snapshot folder, data file,
@@ -171,6 +171,7 @@ def save_snapshot(layer, folder, title, description="", leaves=(), licence="", a
             "title": title, "datetime": f"{date}T00:00:00Z", "description": description,
             "license": licence or "not-decided", "semanticgis:attribution": attribution,
             "proj:code": info["crs"].authid() or None, "semanticgis:extent": extent_kind,
+            **({"semanticgis:source_file": source_file} if source_file else {}),
             "semanticgis:source_layer": redact(origin.name()),
             "semanticgis:history": [redact(h) for h in md.history()],
             **({"semanticgis:derived_from": derived} if derived else {}),

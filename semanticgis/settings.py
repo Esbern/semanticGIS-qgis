@@ -267,7 +267,15 @@ class SourceDialog(QDialog):
                              "Files already in it are not changed.")
         self.make.clicked.connect(self._make)
         self.make.setVisible(False)
-        layout.addWidget(self.make)
+        self.describe = QPushButton("Describe this folder…")
+        self.describe.setToolTip("List the data files in the folder and save each as a snapshot, described from its metadata")
+        self.describe.clicked.connect(self._describe)
+        self.describe.setVisible(False)
+        row = QHBoxLayout()
+        row.addWidget(self.make)
+        row.addWidget(self.describe)
+        row.addStretch()
+        layout.addLayout(row)
         self.problems = QPlainTextEdit()
         self.problems.setReadOnly(True)
         self.problems.setPlaceholderText("Problems found in the catalogue are listed here.")
@@ -289,8 +297,9 @@ class SourceDialog(QDialog):
 
     def _changed(self):
         self.checked = None
-        if hasattr(self, "make"):
+        if hasattr(self, "describe"):
             self.make.setVisible(False)
+            self.describe.setVisible(False)
         self.add.setEnabled(False)
         self.result.setText("Not checked yet.")
 
@@ -317,6 +326,7 @@ class SourceDialog(QDialog):
             if self.kind == "local" and not sources_mod.is_semanticgis_folder(source.address):
                 self.result.setText("This folder is not a SemanticGIS folder yet.")
                 self.make.setVisible(True)
+                self.describe.setVisible(self._has_files(source.address))
                 self.problems.setPlainText("")
                 return False
             from .dock import SemanticGisDock
@@ -335,10 +345,26 @@ class SourceDialog(QDialog):
         self.problems.setPlainText("\n".join(content.problems))
         target = self.kind == "local" and sources_mod.is_semanticgis_folder(source.address)
         self.make.setVisible(self.kind == "local" and not target)
+        self.describe.setVisible(self.kind == "local" and self._has_files(source.address))
         if target and not content.datasets:
             self.result.setText(f"{content.name}: a SemanticGIS folder, empty so far. Save a snapshot… saves layers into it.")
         self.add.setEnabled(bool(content.datasets) or target)
         return True
+
+    @staticmethod
+    def _has_files(folder):
+        from .describe import find_files
+        try:
+            return bool(find_files(folder))
+        except OSError:
+            return False
+
+    def _describe(self):
+        from .describe import open_dialog
+        folder = self.address.text().strip()
+        if open_dialog(folder, parent=self) is not None:
+            self.name.setText(sources_mod.init_folder(folder, self.name.text().strip() or os.path.basename(folder)).get("title", ""))
+            self.check()
 
     def _make(self):
         folder = self.address.text().strip()

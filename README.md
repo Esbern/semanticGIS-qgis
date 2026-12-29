@@ -90,6 +90,14 @@ A source is a folder with data files and a STAC catalogue in the SemanticGIS pro
 - The panel's *Your sources* branch lists each source with its datasets and its problems.
 - **SemanticGIS folders.** A local folder becomes a SemanticGIS folder when it gets a `catalog.json` and an empty `datasets/catalog.json`: *Add source › Local folder* offers *Make it a SemanticGIS folder* for any folder without one (files already there are left alone), and *Save a snapshot* can make a new one. Tools that save SemanticGIS things save into such folders. A folder with snapshots but no `catalog.json` is still read from its `collection.json` and `snapshot.json` files.
 
+### Describe this folder
+
+Files you already have in a folder (downloaded, clipped, drawn) become datasets of a SemanticGIS folder with **Describe this folder…**: in *Add source › Local folder* (beside *Make it a SemanticGIS folder*), or right-click a local folder under *Your sources* in the panel › *Describe files in this folder…*.
+
+- One row per layer found: each GeoPackage table, GeoParquet, FlatGeobuf, GeoJSON, Shapefile, CSV and GeoTIFF/COG, outside `datasets/` and hidden folders.
+- Each row is filled in from the layer's metadata (title, leaf, licence, attribution, the catalogue dataset it is a copy of: what the plugin and its tools write into a layer and its GeoPackage); the *Missing* column says what is not, to fill in or leave. Type in the *Leaf* field to search the leaves.
+- *Describe* saves each ticked row as a snapshot dated today, as *Save a snapshot* does; the working files are not changed. Each snapshot records the file it was made from, so describing again reuses that file's dataset and title and ticks only the files changed since.
+
 ### Save a snapshot
 
 Right-click a layer in the Layers panel › **Save a snapshot (SemanticGIS)…** saves a copy of it in a SemanticGIS folder, in the same layout as the RUC share:
