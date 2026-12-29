@@ -117,9 +117,11 @@ def write_raster(layer, path, rect):
 # -- describing it ------------------------------------------------------------------------------------------------------
 
 def save_snapshot(layer, folder, title, description="", leaves=(), licence="", attribution="", derived_from=None,
-                  extent_kind="layer", extent=None, area=None, today=None, describe_from=None, how=None, source_file=None):
+                  extent_kind="layer", extent=None, area=None, today=None, describe_from=None, how=None, source_file=None,
+                  history=None):
     """Write the copy and its description into a SemanticGIS folder. `extent` is in the layer's CRS (map view or the
-    study area's box); `area` (a polygon layer) clips vectors. A tool that saves a layer it has made (already clipped)
+    study area's box); `area` (a polygon layer) clips vectors. How the layer was made (the Processing runs behind it, read
+    from QGIS's history; `history` when already read) goes into snapshot.json and workflow.html beside the data. A tool that saves a layer it has made (already clipped)
     passes the layer it was made from as `describe_from` (its metadata and history) and says `how` it was made. Returns (dataset name, snapshot folder, data file,
     the copy's metadata)."""
     if not S.is_semanticgis_folder(folder):
@@ -180,6 +182,13 @@ def save_snapshot(layer, folder, title, description="", leaves=(), licence="", a
         "links": [{"rel": "collection", "href": "../collection.json", "type": "application/json"},
                   {"rel": "parent", "href": "../collection.json", "type": "application/json"}],
     }
+    made = workflow_of(origin, history)
+    if made:
+        snapshot["properties"]["semanticgis:workflow"] = {"steps": made["steps"], "script": made["script"]}
+        with open(os.path.join(snap_dir, "workflow.html"), "w", encoding="utf-8") as f:
+            f.write(made["html"])
+        snapshot["assets"]["workflow"] = {"href": "workflow.html", "type": "text/html", "roles": ["metadata"],
+                                          "title": "How it was made (from QGIS's Processing history)"}
     S.write_json(os.path.join(snap_dir, "snapshot.json"), snapshot)
 
     collection_path = os.path.join(dataset_dir, "collection.json")
@@ -206,6 +215,28 @@ def save_snapshot(layer, folder, title, description="", leaves=(), licence="", a
         catalog.setdefault("links", []).append(child)
         S.write_json(catalog_path, catalog)
     return name, snap_dir, data, md
+
+
+def workflow_of(layer, history=None):
+    """The Processing runs that made the layer, from QGIS's history: {steps, script, html}, or None when no tool made it
+    (or the history cannot be read). Settings are shown as the report shows them: keys taken out, layers by name."""
+    try:
+        from . import workflow as W
+
+        history = W.entries() if history is None else history
+        node = W.trace(layer, history, QgsProject.instance())
+        steps, origins = W.flatten(node)
+        if not steps:
+            return None
+        names = W.Names(steps, origins, QgsProject.instance())
+        listed = []
+        for i, st in enumerate(steps, 1):
+            listed.append({"step": i, "tool": st.title, "algorithm": st.algorithm, "when": st.when.isoformat(timespec="minutes"),
+                           "settings": {k: names.label(v) for k, v in st.inputs.items() if v not in (None, "", []) and k not in st.results}})
+        return {"steps": listed, "script": "\n".join(W.script(steps, names)),
+                "html": W.to_html(W.report(layer, node, len(history), QgsProject.instance()))}
+    except Exception:                 # the snapshot is saved without it; Document the workflow says more
+        return None
 
 
 class Original:
@@ -272,39 +303,17 @@ def refresh_panel():
 
 # -- the dialog ---------------------------------------------------------------------------------------------------------
 
-class LeafPicker(QListWidget):
-    """The SPHERE leaves with check boxes, filtered by a search field."""
-
-    def __init__(self, leaves, checked=(), parent=None):
-        super().__init__(parent)
-        for leaf in sorted(leaves.values(), key=lambda l: (l.id not in checked, l.title.lower())):   # ticked ones first
-            item = QListWidgetItem(leaf.title)
-            item.setData(Qt.ItemDataRole.UserRole, leaf.id)
-            item.setToolTip(leaf.question or leaf.id)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if leaf.id in checked else Qt.CheckState.Unchecked)
-            self.addItem(item)
-        self.setMinimumHeight(160)
-
-    def filter(self, text):
-        text = text.lower()
-        for i in range(self.count()):
-            item = self.item(i)
-            item.setHidden(bool(text) and text not in item.text().lower() and text not in (item.toolTip() or "").lower())
-
-    def checked(self):
-        return [self.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.count())
-                if self.item(i).checkState() == Qt.CheckState.Checked]
-
-
 class SnapshotDialog(QDialog):
-    def __init__(self, iface, catalogue, layer):
+    """Save a snapshot of one or more layers: where, what (whole / map view / study area), and one row per layer."""
+
+    def __init__(self, iface, catalogue, layers):
         super().__init__(iface.mainWindow() if iface else None)
-        self.iface, self.catalogue, self.layer = iface, catalogue, layer
-        self.setWindowTitle(f"Save a snapshot of {layer.name()}")
-        self.setMinimumWidth(560)
-        defaults = layer_defaults(layer, catalogue)
-        self.original = defaults["derived_from"]
+        from .rowtable import RowTable
+
+        layers = layers if isinstance(layers, (list, tuple)) else [layers]
+        self.iface, self.catalogue, self.layers = iface, catalogue, layers
+        self.setWindowTitle(f"Save a snapshot of {layers[0].name()}" if len(layers) == 1 else f"Save snapshots of {len(layers)} layers")
+        self.resize(1000 if len(layers) > 1 else 900, 420 + 26 * min(len(layers), 10))
         form = QFormLayout(self)
 
         self.folder = QComboBox()
@@ -316,38 +325,35 @@ class SnapshotDialog(QDialog):
         form.addRow("Save in", row)
         self._fill_folders()
 
+        vectors = all(l.type() == QgsMapLayer.LayerType.VectorLayer for l in layers)
         self.extent = QComboBox()
-        self.extent.addItem("The whole layer", "layer")
-        self.extent.addItem("The map view" + (" (features that touch it)" if layer.type() == QgsMapLayer.LayerType.VectorLayer else ""), "view")
+        self.extent.addItem("The whole layer" if len(layers) == 1 else "The whole layers", "layer")
+        self.extent.addItem("The map view" + (" (features that touch it)" if vectors else ""), "view")
+        chosen = {l.id() for l in layers}
         self.areas = [l for l in QgsProject.instance().mapLayers().values()
-                      if isinstance(l, QgsVectorLayer) and l.geometryType() == Qgis.GeometryType.Polygon and l.id() != layer.id()]
+                      if isinstance(l, QgsVectorLayer) and l.geometryType() == Qgis.GeometryType.Polygon and l.id() not in chosen]
         for area in self.areas:
-            self.extent.addItem(f"Study area: {area.name()}" + ("" if layer.type() == QgsMapLayer.LayerType.VectorLayer else " (its box)"), ("area", area.id()))
-        if layer.providerType().lower() == "wcs" or (layer.type() == QgsMapLayer.LayerType.VectorLayer and layer.providerType() in ("WFS", "wfs")):
+            self.extent.addItem(f"Study area: {area.name()}" + ("" if vectors else " (rasters: its box)"), ("area", area.id()))
+        if any(l.providerType().lower() in ("wcs", "wfs") for l in layers):
             self.extent.setCurrentIndex(1)      # a national service: the whole layer is rarely what is meant
         form.addRow("What", self.extent)
 
-        self.title = QLineEdit(defaults["title"])
-        form.addRow("Title", self.title)
-        self.description = QPlainTextEdit(defaults["description"])
-        self.description.setPlaceholderText("What is it, how was it made, what is it for?")
-        self.description.setFixedHeight(80)
-        form.addRow("Description", self.description)
-        checked = defaults["leaves"]
-        search = QLineEdit()
-        search.setPlaceholderText("Search leaves…")
-        self.picker = LeafPicker(catalogue.leaves if catalogue else {}, checked)
-        search.textChanged.connect(self.picker.filter)
-        form.addRow("Leaves", search)
-        form.addRow(self.picker)
-        self.licence = QLineEdit(defaults["licence"])
-        self.licence.setPlaceholderText("e.g. CC-BY-4.0, or not-decided")
-        form.addRow("Licence", self.licence)
-        self.attribution = QLineEdit(defaults["attribution"])
-        self.attribution.setPlaceholderText("Credit line for maps, e.g. Contains data from …")
-        form.addRow("Attribution", self.attribution)
-        note = QLabel(f"A copy of <b>{self.original.title}</b> from the SemanticGIS catalogue: listed under it as <i>your copy</i>."
-                      if self.original else "Not loaded from the SemanticGIS catalogue: a dataset of your own.")
+        self.rows = []                   # titled as in the Layers panel (the metadata's title is the original dataset's)
+        for layer in layers:
+            d = layer_defaults(layer, catalogue)
+            why = can_save(layer)
+            original = d["derived_from"]
+            self.rows.append({"layer": layer, "label": layer.name(), "title": layer.name(), "description": d["description"],
+                              "leaves": d["leaves"], "licence": d["licence"], "attribution": d["attribution"],
+                              "derived_from": original, "include": why is None,
+                              "blocked": "map picture: not data" if why and "map picture" in why else why,
+                              "tooltip": (f"A copy of {original.title} from the SemanticGIS catalogue: listed under it as your copy."
+                                          if original else "Not loaded from the SemanticGIS catalogue: a dataset of your own.")})
+        self.table = RowTable(self.rows, catalogue.leaves if catalogue else {}, "Layer")
+        form.addRow(self.table)
+        note = QLabel("Each ticked layer becomes a dataset in the folder (a newer copy of the same title: a new snapshot). "
+                      "A layer from the SemanticGIS catalogue is listed under its dataset as <i>your copy</i>. "
+                      "How a layer was made with Processing tools is saved with it (workflow.html).")
         note.setWordWrap(True)
         form.addRow(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -356,6 +362,10 @@ class SnapshotDialog(QDialog):
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
         self.save.setEnabled(self.folder.count() > 0)
+
+    @property
+    def original(self):              # one layer: the dataset it is a copy of
+        return self.rows[0]["derived_from"] if self.rows else None
 
     def _fill_folders(self, select=None):
         self.folder.clear()
@@ -378,12 +388,12 @@ class SnapshotDialog(QDialog):
         add_folder(folder, name.strip() or "My data")
         self._fill_folders(select=folder)
 
-    def extent_choice(self, canvas_extent=None, canvas_crs=None):
-        """(kind, rectangle in the layer's CRS or None, area layer or None)."""
+    def extent_choice(self, layer, canvas_extent=None, canvas_crs=None):
+        """(kind, rectangle in the layer's CRS or None, area layer or None) for one of the layers."""
         data = self.extent.currentData()
         if data == "layer":
             return "layer", None, None
-        to_layer = lambda rect, crs: QgsCoordinateTransform(crs, self.layer.crs(), QgsProject.instance()).transformBoundingBox(rect)
+        to_layer = lambda rect, crs: QgsCoordinateTransform(crs, layer.crs(), QgsProject.instance()).transformBoundingBox(rect)
         if data == "view":
             return "view", to_layer(canvas_extent, canvas_crs), None
         area = QgsProject.instance().mapLayer(data[1])
@@ -402,26 +412,63 @@ def add_folder(folder, name):
     return known
 
 
-def open_dialog(iface, catalogue, layer, on_done=None):
-    """Layers panel › Save a snapshot (SemanticGIS)…."""
-    why = can_save(layer)
-    if why:
-        iface.messageBar().pushMessage("SemanticGIS", why, Qgis.MessageLevel.Warning, 8)
+def save_rows(dialog, rows, canvas_extent=None, canvas_crs=None, today=None, progress=None):
+    """Save the dialog's ticked rows. Returns (saved [(row, snapshot folder)], errors [(row, message)])."""
+    history = None
+    try:
+        from . import workflow as W
+        history = W.entries()                        # read once for all the layers
+    except Exception:
+        pass
+    saved, errors = [], []
+    for i, row in enumerate(r for r in rows if r["include"]):
+        if progress and not progress(i, row):
+            break
+        layer = row["layer"]
+        kind, rect, area = dialog.extent_choice(layer, canvas_extent, canvas_crs)
+        try:
+            _, snap, _, _ = save_snapshot(layer, dialog.folder.currentData(), row["title"] or layer.name(), row["description"],
+                                          row["leaves"], row["licence"], row["attribution"], row["derived_from"], kind, rect, area,
+                                          today=today, history=history)
+            saved.append((row, snap))
+        except Exception as error:      # GDAL, QGIS and file errors alike: say what went wrong, go on with the others
+            errors.append((row, str(error)))
+    return saved, errors
+
+
+def open_dialog(iface, catalogue, layers, on_done=None):
+    """Layers panel › SemanticGIS › Save a snapshot…, for the selected layers."""
+    from qgis.PyQt.QtWidgets import QApplication, QProgressDialog
+
+    layers = layers if isinstance(layers, (list, tuple)) else [layers]
+    if len(layers) == 1 and can_save(layers[0]):
+        iface.messageBar().pushMessage("SemanticGIS", can_save(layers[0]), Qgis.MessageLevel.Warning, 8)
         return None
-    dialog = SnapshotDialog(iface, catalogue, layer)
+    dialog = SnapshotDialog(iface, catalogue, layers)
     if not dialog.exec():
         return None
+    rows = dialog.table.collect()
+    todo = [r for r in rows if r["include"]]
+    wait = QProgressDialog("Saving…", "Stop", 0, max(len(todo), 1), iface.mainWindow())
+    wait.setWindowModality(Qt.WindowModality.WindowModal)
+    wait.setMinimumDuration(500)
+
+    def progress(i, row):
+        wait.setValue(i)
+        wait.setLabelText(f"Saving {row['layer'].name()} …")
+        QApplication.processEvents()
+        return not wait.wasCanceled()
+
     canvas = iface.mapCanvas()
-    kind, rect, area = dialog.extent_choice(canvas.extent(), canvas.mapSettings().destinationCrs())
-    title = dialog.title.text().strip() or layer.name()
-    try:
-        name, snap_dir, data, md = save_snapshot(
-            layer, dialog.folder.currentData(), title, dialog.description.toPlainText().strip(), dialog.picker.checked(),
-            dialog.licence.text().strip(), dialog.attribution.text().strip(), dialog.original, kind, rect, area)
-    except Exception as error:      # GDAL, QGIS and file errors alike: say what went wrong
-        QMessageBox.warning(iface.mainWindow(), "SemanticGIS", f"The snapshot was not saved: {error}")
-        return None
-    iface.messageBar().pushMessage("SemanticGIS", f"Saved a snapshot of {layer.name()} in {snap_dir}", Qgis.MessageLevel.Success, 8)
-    if on_done:
+    saved, errors = save_rows(dialog, rows, canvas.extent(), canvas.mapSettings().destinationCrs(), progress=progress)
+    wait.setValue(max(len(todo), 1))
+    if errors:
+        QMessageBox.warning(iface.mainWindow(), "SemanticGIS", f"{len(saved)} snapshot(s) saved. Not saved:\n"
+                            + "\n".join(f"• {r['layer'].name()}: {e}" for r, e in errors))
+    elif saved:
+        where = saved[0][1] if len(saved) == 1 else os.path.dirname(os.path.dirname(os.path.dirname(saved[0][1])))
+        iface.messageBar().pushMessage("SemanticGIS", f"Saved {len(saved)} snapshot{'s' if len(saved) != 1 else ''} in {where}",
+                                       Qgis.MessageLevel.Success, 8)
+    if saved and on_done:
         on_done()
-    return data
+    return [snap for _, snap in saved]

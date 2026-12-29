@@ -58,7 +58,8 @@ plugin = SemanticGisPlugin(Iface())
 plugin.initGui()
 texts = menu_texts()
 expect("hooked to the Layers panel", plugin.layer_menu_signal is not None, True)
-expect("copy attribution", "Copy attribution (SemanticGIS)" in texts, True)
+expect("copy attribution", "SemanticGIS › Copy attribution" in texts, True)
+expect("save and document together", ("SemanticGIS › Save a snapshot…" in texts, "SemanticGIS › Document the workflow…" in texts), (True, True))
 import importlib.util
 if importlib.util.find_spec("semanticgis.publish"):   # the extensions prototype's Link/Publish/Save submenu
     expect("SemanticGIS submenu", any(t.startswith("SemanticGIS › ") for t in texts), True)

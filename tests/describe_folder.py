@@ -81,14 +81,14 @@ expect("all ticked the first time", all(r["include"] for r in rows.values()), Tr
 dialog = D.DescribeDialog(folder, catalogue)
 labels = [dialog.table.item(r, 0).text() for r in range(dialog.table.rowCount())]
 r_play = next(i for i, t in enumerate(labels) if t.startswith("drawn/playgrounds"))
-expect("missing column", dialog.table.item(r_play, 5).text(), "leaf, licence, attribution")
+expect("missing column", dialog.table.item(r_play, 6).text(), "leaf, licence, attribution")
 r_soil = next(i for i, t in enumerate(labels) if t.startswith("work.gpkg › soil_clip"))
-expect("complete row", dialog.table.item(r_soil, 5).text(), "✓")
+expect("complete row", dialog.table.item(r_soil, 6).text(), "✓")
 playground_leaf = next(l for l in catalogue.leaves.values() if "playground" in l.id)
-dialog.table.cellWidget(r_play, 2).setCurrentText(playground_leaf.title)
-dialog.table.item(r_play, 3).setText("CC-BY-4.0")
-dialog.table.item(r_play, 4).setText("Drawn by the student")
-expect("filled in: complete", dialog.table.item(r_play, 5).text(), "✓")
+dialog.table.cellWidget(r_play, 3).setCurrentText(playground_leaf.title)
+dialog.table.item(r_play, 4).setText("CC-BY-4.0")
+dialog.table.item(r_play, 5).setText("Drawn by the student")
+expect("filled in: complete", dialog.table.item(r_play, 6).text(), "✓")
 r_csv = next(i for i, t in enumerate(labels) if t.startswith("table.csv"))
 from qgis.PyQt.QtCore import Qt
 dialog.table.item(r_csv, 0).setCheckState(Qt.CheckState.Unchecked)          # not this one

@@ -100,20 +100,25 @@ Files you already have in a folder (downloaded, clipped, drawn) become datasets 
 
 ### Save a snapshot
 
-Right-click a layer in the Layers panel › **Save a snapshot (SemanticGIS)…** saves a copy of it in a SemanticGIS folder, in the same layout as the RUC share:
+Select one or more layers in the Layers panel › right-click › **SemanticGIS › Save a snapshot…** (or *Save snapshots of N layers…*) saves a copy of each in a SemanticGIS folder, in the same layout as the RUC share:
 
 ```
 datasets/<title>/collection.json            the dataset: title, description, licence, attribution, leaves, derived from
 datasets/<title>/<date>/snapshot.json       this copy: date, extent, CRS, columns, rows, the layer's history
 datasets/<title>/<date>/<title>.parquet     GeoParquet (vectors) or Cloud Optimized GeoTIFF (.tif, rasters)
+datasets/<title>/<date>/workflow.html       how it was made, when Processing tools made it
 ```
 
 - **What:** the whole layer, the map view (vectors: the features that touch it), or a study area (a polygon layer in the project; vectors are clipped to it, rasters cut to its box). National services such as a WCS or WFS start on *the map view*. Map pictures (WMS, WMTS, tiles) are refused: they hold no data to copy.
 - **Rasters** are read through their provider at their own resolution, so a WCS (e.g. DHM terrain) works as well as a file.
-- **Described from the layer:** title, licence, attribution and leaves come from the layer's metadata and from the panel that loaded it. A layer loaded from the SemanticGIS catalogue is saved as *a copy of* that dataset (`semanticgis:derived_from`), never under its `sgis_id`, and the panel lists it under the original as *📁 Your copy in <folder>, <date>*.
+- **One row per layer**, as in *Describe this folder*: title (the layer's name in the Layers panel), description, leaf, licence and attribution, filled in from the layer's metadata and from the panel that loaded it, with what is missing marked. A map picture is listed but cannot be ticked.
+- **How it was made:** the Processing runs behind the layer, read from QGIS's Processing history as *Document the workflow of a layer* reads them, go into `snapshot.json` (`semanticgis:workflow`: the steps, their settings and a script that runs them again) and into `workflow.html` beside the data. A layer loaded as it is has none.
+- **Described from the layer:** A layer loaded from the SemanticGIS catalogue is saved as *a copy of* that dataset (`semanticgis:derived_from`), never under its `sgis_id`, and the panel lists it under the original as *📁 Your copy in <folder>, <date>*.
 - **Never changed afterwards:** a second copy the same day is a new snapshot (`<date>-2`), and a copy with the same title is a new snapshot of the same dataset.
 - No key or password is written: the history is cleaned as in layer metadata.
-- **From Processing:** *Clip project layers to one GeoPackage* has *Also save each layer as a snapshot in a SemanticGIS folder*. Each clipped layer (and raster) is then saved there too, titled as in the Layers panel and described from the layer it was clipped from (licence, attribution, leaf, the dataset it is a copy of, and the clip in its history). The GeoPackage is written as before.
+- **Clipped copies of many layers:** select them, choose a study area under *What*. (*Clip project layers to one GeoPackage* makes a styled GeoPackage to work in; its layers keep their leaf and dataset, so they can be saved as snapshots afterwards.)
+
+The Layers panel's **SemanticGIS** submenu holds *Save a snapshot…*, *Document the workflow…*, *Rename…* and *Copy attribution(s)*.
 
 Safety: a source's password is given to GDAL for the source's own address only (a redirect elsewhere goes without it) and is kept with your keys (encrypted if you chose that); *Export for scripts* includes it as `SGIS_SOURCE_<ID>=…` and `SGIS_SOURCE_<ID>_SECRET=…`. Links and files must lie inside the source (relative, no `..`) or on HTTPS; local paths and `/vsi…` addresses in a catalogue are refused. Sources are read in the background when the catalogue loads; one that cannot be read is reported and its last copy (in the QGIS profile, deleted when you remove the source) is used. A saved project contains the path of a source's file (for Nextcloud the link's code) but never the password.
 

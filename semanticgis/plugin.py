@@ -91,24 +91,32 @@ class SemanticGisPlugin:
                 layer.setDataSource(layer.source(), layer.name(), layer.providerType())
 
     def _layer_tree_menu(self, menu):
+        """Right-click in the Layers panel: SemanticGIS ▸ save, document, rename, credit."""
         layers = self.iface.layerTreeView().selectedLayers()
         catalogue = self.dock.catalogue if self.dock is not None else None
         menu.addSeparator()
-        if len(layers) == 1:
-            from .provenance import rename_dialog
-            menu.addAction("Rename (SemanticGIS)…", lambda: rename_dialog(self.iface, layers[0]))
-            menu.addAction("Save a snapshot (SemanticGIS)…", lambda: self._save_snapshot(layers[0]))
+        sub = menu.addMenu("SemanticGIS")
         if layers:
-            menu.addAction("Copy attribution (SemanticGIS)",
-                           lambda: copy_layer_attributions(self.iface, layers, catalogue))
-        menu.addAction("Copy attributions of all layers (SemanticGIS)",
-                       lambda: copy_layer_attributions(self.iface, None, catalogue))
+            sub.addAction("Save a snapshot…" if len(layers) == 1 else f"Save snapshots of {len(layers)} layers…",
+                          lambda: self._save_snapshot(layers))
+        if len(layers) == 1:
+            sub.addAction("Document the workflow…", lambda: self._document_workflow(layers[0]))
+            from .provenance import rename_dialog
+            sub.addAction("Rename…", lambda: rename_dialog(self.iface, layers[0]))
+        sub.addSeparator()
+        if layers:
+            sub.addAction("Copy attribution", lambda: copy_layer_attributions(self.iface, layers, catalogue))
+        sub.addAction("Copy attributions of all layers", lambda: copy_layer_attributions(self.iface, None, catalogue))
 
-    def _save_snapshot(self, layer):
+    def _document_workflow(self, layer):
+        import processing
+        processing.execAlgorithmDialog("semanticgis:documentworkflow", {"INPUT": layer.id()})
+
+    def _save_snapshot(self, layers):
         from .snapshot import open_dialog
 
         catalogue = self.dock.catalogue if self.dock is not None else None
-        open_dialog(self.iface, catalogue, layer, on_done=lambda: self.dock.reload() if self.dock is not None else None)
+        open_dialog(self.iface, catalogue, layers, on_done=lambda: self.dock.reload() if self.dock is not None else None)
 
     def _ensure_dock(self):
         if self.dock is None:

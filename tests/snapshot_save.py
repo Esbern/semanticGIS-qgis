@@ -184,27 +184,26 @@ expect("its name", json.load(open(os.path.join(empty, "catalog.json")))["title"]
 # -- the dialog's prefill ---------------------------------------------------------------------------------------------------
 dlg = N.SnapshotDialog(None, catalogue, points)
 expect("dialog: original found", dlg.original.id if dlg.original else None, "sgis-000972")
-expect("dialog: leaf checked", dlg.picker.checked(), [leaf])
+expect("dialog: leaf checked", dlg.table.read(0)["leaves"], [leaf])
 expect("dialog: folder offered", dlg.folder.currentData(), folder)
 expect("dialog: study area offered", [dlg.extent.itemText(i) for i in range(dlg.extent.count())][-1], "Study area: Study area")
-expect("dialog: licence and attribution", (dlg.licence.text(), dlg.attribution.text()), ("CC-BY-4.0", "GEUS"))
+expect("dialog: licence and attribution", (dlg.table.read(0)["licence"], dlg.table.read(0)["attribution"]), ("CC-BY-4.0", "GEUS"))
 
 # a layer that kept only its metadata (a tool's output, or a GeoPackage opened again): leaves from its keywords
 reopened = QgsVectorLayer("Point?crs=EPSG:25832", "Reopened", "memory")
 md = reopened.metadata(); md.setKeywords({"SemanticGIS": ["sgis-000972", leaf]}); reopened.setMetadata(md)
 dlg2 = N.SnapshotDialog(None, catalogue, reopened)
-expect("keywords: leaf ticked", dlg2.picker.checked(), [leaf])
+expect("keywords: leaf ticked", dlg2.table.read(0)["leaves"], [leaf])
 expect("keywords: original found", dlg2.original.id if dlg2.original else None, "sgis-000972")
-expect("ticked leaves listed first", dlg2.picker.item(0).data(256), leaf)
 plain = QgsVectorLayer("Point?crs=EPSG:25832", "Drawn by hand", "memory")
 dlg3 = N.SnapshotDialog(None, catalogue, plain)
-expect("own layer: nothing ticked", dlg3.picker.checked(), [])
+expect("own layer: nothing ticked", dlg3.table.read(0)["leaves"], [])
 
 # DHM WCS loaded from In Denmark (no leaf): its leaf through the Datafordeleren register, Elevation
 dhm = QgsVectorLayer("Point?crs=EPSG:25832", "DHM WCS", "memory")      # stands in for the WCS: only its properties matter
 dhm.setCustomProperty(PROPERTY_PREFIX + "dataset", "datafordeler:4:5"); dhm.setCustomProperty(PROPERTY_PREFIX + "leaf", "")
 dlg4 = N.SnapshotDialog(None, catalogue, dhm)
-expect("register dataset: leaf through its register", dlg4.picker.checked(), ["elevation"])
+expect("register dataset: leaf through its register", dlg4.table.read(0)["leaves"], ["elevation"])
 
 app.exitQgis()
 print("ALL OK" if not failures else f"{failures} FAILED")

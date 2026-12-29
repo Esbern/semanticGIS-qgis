@@ -14,8 +14,7 @@ import os
 
 from qgis.core import QgsRasterLayer, QgsVectorLayer
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QCompleter, QDialog, QDialogButtonBox, QHeaderView,
-                                 QLabel, QLineEdit, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
+from qgis.PyQt.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QLineEdit, QMessageBox, QProgressDialog, QVBoxLayout
 
 from . import snapshot as N
 from . import sources as S
@@ -120,8 +119,8 @@ def described_before(folder):
 
 
 def missing(row):
-    return [name for name, value in (("title", row["title"]), ("leaf", row["leaves"]), ("licence", row["licence"]),
-                                     ("attribution", row["attribution"])) if not value]
+    from .rowtable import missing as gaps
+    return gaps(row)
 
 
 def rows_for(folder, catalogue=None):
@@ -169,13 +168,15 @@ def describe(folder, name, rows, today=None, progress=None):
 # -- the dialog ---------------------------------------------------------------------------------------------------------
 
 class DescribeDialog(QDialog):
-    COLUMNS = ("File", "Title", "Leaf", "Licence", "Attribution", "Missing")
-
     def __init__(self, folder, catalogue=None, parent=None):
         super().__init__(parent)
+        from qgis.PyQt.QtWidgets import QFormLayout
+
+        from .rowtable import RowTable
+
         self.folder, self.catalogue = folder, catalogue
         self.setWindowTitle(f"Describe {os.path.basename(folder.rstrip('/')) or folder}")
-        self.resize(980, 520)
+        self.resize(1040, 520)
         layout = QVBoxLayout(self)
         intro = QLabel("Each ticked file is saved as a snapshot of a dataset in this folder (in <code>datasets/</code>), "
                        "described as below. Your working files are not changed. Files described before and not changed "
@@ -185,35 +186,14 @@ class DescribeDialog(QDialog):
         layout.addWidget(intro)
         self.name = QLineEdit(self._folder_name())
         self.name.setPlaceholderText("Name of the folder, shown in the panel")
-        from qgis.PyQt.QtWidgets import QFormLayout
         form = QFormLayout()
         form.addRow("Name of the folder", self.name)
         layout.addLayout(form)
         self.rows = rows_for(folder, catalogue)
-        self.leaf_titles = {l.title: l.id for l in (catalogue.leaves.values() if catalogue else [])}
-        self.leaf_by_id = {v: k for k, v in self.leaf_titles.items()}
-        self.table = QTableWidget(len(self.rows), len(self.COLUMNS))
-        self.table.setHorizontalHeaderLabels(self.COLUMNS)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        for r, row in enumerate(self.rows):
-            item = QTableWidgetItem(row["found"].label + ("  (described before)" if row["before"] else ""))
-            item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            item.setCheckState(Qt.CheckState.Checked if row["include"] else Qt.CheckState.Unchecked)
-            item.setToolTip(row["found"].path + (f"\nA copy of {row['derived_from'].title}" if row["derived_from"] else ""))
-            self.table.setItem(r, 0, item)
-            self.table.setItem(r, 1, QTableWidgetItem(row["title"]))
-            self.table.setCellWidget(r, 2, self._leaf_box(row["leaves"]))
-            self.table.setItem(r, 3, QTableWidgetItem(row["licence"]))
-            self.table.setItem(r, 4, QTableWidgetItem(row["attribution"]))
-            gap = QTableWidgetItem()
-            gap.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            self.table.setItem(r, 5, gap)
-            self._mark(r)
-        for c, width in enumerate((210, 170, 190, 90, 140)):
-            self.table.setColumnWidth(c, width)
-        self.table.itemChanged.connect(lambda item: self._mark(item.row()) if item.column() in (1, 3, 4) else None)
+        for row in self.rows:
+            row["label"] = row["found"].label + ("  (described before)" if row["before"] else "")
+            row["tooltip"] = row["found"].path + (f"\nA copy of {row['derived_from'].title}" if row["derived_from"] else "")
+        self.table = RowTable(self.rows, catalogue.leaves if catalogue else {}, "File")
         layout.addWidget(self.table)
         if not self.rows:
             layout.addWidget(QLabel("<b>No data files found</b> (GeoPackage, GeoParquet, FlatGeobuf, GeoJSON, Shapefile, CSV, GeoTIFF)."))
@@ -234,45 +214,8 @@ class DescribeDialog(QDialog):
                 pass
         return os.path.basename(self.folder.rstrip("/\\"))
 
-    def _leaf_box(self, leaves):
-        box = QComboBox()
-        box.setEditable(True)
-        box.addItem("")
-        box.addItems(sorted(self.leaf_titles, key=str.lower))
-        completer = QCompleter(sorted(self.leaf_titles, key=str.lower), box)
-        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        completer.setFilterMode(Qt.MatchFlag.MatchContains)
-        box.setCompleter(completer)
-        box.setCurrentText(self.leaf_by_id.get(leaves[0], leaves[0]) if leaves else "")
-        box.setToolTip(", ".join(self.leaf_by_id.get(l, l) for l in leaves) if len(leaves) > 1 else "Type to search the leaves")
-        box.currentTextChanged.connect(lambda _=None, b=box: self._mark(self._row_of(b)))
-        return box
-
-    def _row_of(self, widget):
-        return next((r for r in range(self.table.rowCount()) if self.table.cellWidget(r, 2) is widget), 0)
-
-    def _read(self, r):
-        """Row r as edited in the table."""
-        row = self.rows[r]
-        row["include"] = self.table.item(r, 0).checkState() == Qt.CheckState.Checked
-        row["title"] = self.table.item(r, 1).text().strip()
-        text = self.table.cellWidget(r, 2).currentText().strip()
-        first = self.leaf_titles.get(text) or (text if text in self.leaf_by_id else None)
-        row["leaves"] = ([first] + [l for l in row["leaves"][1:] if l != first]) if first else []
-        row["licence"] = self.table.item(r, 3).text().strip()
-        row["attribution"] = self.table.item(r, 4).text().strip()
-        return row
-
     def collect(self):
-        return [self._read(r) for r in range(len(self.rows))]
-
-    def _mark(self, r):
-        if any(self.table.item(r, c) is None for c in (0, 1, 3, 4, 5)) or self.table.cellWidget(r, 2) is None:
-            return
-        gaps = missing(self._read(r))
-        self.table.blockSignals(True)
-        self.table.item(r, 5).setText(", ".join(gaps) if gaps else "✓")
-        self.table.blockSignals(False)
+        return self.table.collect()
 
 
 def open_dialog(folder, catalogue=None, parent=None, iface=None):
