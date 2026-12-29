@@ -41,6 +41,12 @@ class AccessProfile:
     signup_url: str | None = None
     cost: str | None = None
     page: str | None = None
+    how_to_get: str | None = None        # Settings › Keys: how to get a key (from the access-path page)
+    test_url: str | None = None          # an address that answers 200 with a good key, 401 with a wrong one
+    test_placeholder: bool = False       # a wrong key gets the same answer as no key (CARTO's placeholder tile)
+    key_lifetime_days: int | None = None  # how long a new key lasts, if it expires (Dataforsyningen: 14 for private users)
+    key_lifetime_note: str | None = None
+    env: str | None = None               # the variable name in a scripts' .env file (Export for scripts)
 
     def matches(self, host):
         host = (host or "").lower()
@@ -50,16 +56,18 @@ class AccessProfile:
 # Profiles for catalogues exported before access profiles existed (services carry only `auth`).
 BUILTIN_PROFILES = {
     "datafordeler": AccessProfile("datafordeler", "Datafordeleren API key", "apikey", ["datafordeler.dk"],
-                                  "https://datafordeler.dk/vejledning/brugeradgang/", page="/Access Profiles/datafordeleren"),
+                                  "https://datafordeler.dk/vejledning/brugeradgang/", page="/Access Profiles/datafordeleren", env="DATAFORDELER_API_KEY"),
     "dataforsyningen": AccessProfile("dataforsyningen", "Dataforsyningen token", "token", ["dataforsyningen.dk"],
-                                     "https://dataforsyningen.dk/", page="/Access Profiles/dataforsyningen"),
+                                     "https://dataforsyningen.dk/", page="/Access Profiles/dataforsyningen", env="DATAFORSYNINGEN_TOKEN"),
 }
 LEGACY_AUTH = {"datafordeler": "datafordeler", "dataforsyningen-token": "dataforsyningen"}
 
 
 def make_profile(p):
     return AccessProfile(id=p["id"], title=p.get("title", p["id"]), param=p["param"], hosts=[h.lower() for h in p["hosts"]],
-                         signup_url=p.get("signup_url"), cost=p.get("cost"), page=p.get("page"))
+                         signup_url=p.get("signup_url"), cost=p.get("cost"), page=p.get("page"), how_to_get=p.get("how_to_get"),
+                         test_url=p.get("test_url"), test_placeholder=bool(p.get("test_placeholder")), key_lifetime_days=p.get("key_lifetime_days"),
+                         key_lifetime_note=p.get("key_lifetime_note"), env=p.get("env"))
 
 
 @dataclass

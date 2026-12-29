@@ -204,6 +204,13 @@ class SemanticGisDock(QDockWidget):
         self._task = QgsTask.fromFunction("Load SemanticGIS catalogue", task_function, on_finished=on_finished)
         QgsApplication.taskManager().addTask(self._task)
 
+    def _edit_key(self, profile):
+        """The panel's 'Set your key…': the key dialog for that provider alone, stored at once."""
+        from .settings import edit_key
+
+        if edit_key(profile, self):
+            self.rebuild()
+
     def open_settings(self):
         profiles = self.catalogue.access_profiles if self.catalogue else KEYS.profiles
         if SettingsDialog(profiles, self).exec():
@@ -1011,7 +1018,7 @@ class SemanticGisDock(QDockWidget):
         profiles = {p.id: p for p in filter(None, (KEYS.profile_of(s) for s in services))}
         for profile in profiles.values():
             verb = "Change" if KEYS.has_key(profile.id) else "Set"
-            menu.addAction(f"{verb} your {profile.title}…", self.open_settings)
+            menu.addAction(f"{verb} your {profile.title}…", lambda p=profile: self._edit_key(p))
             if profile.page:
                 menu.addAction(f"How to get a {profile.title}", lambda p=profile: self._open_page(p.page))
         if profiles:

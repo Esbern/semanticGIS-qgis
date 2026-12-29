@@ -82,7 +82,7 @@ expect("offered under verified only", (carto_item() is not None, dock._preferred
 
 dialog = SettingsDialog(dock.catalogue.access_profiles)
 expect("settings fields", sorted(dialog.keys), ["carto", "datafordeler", "dataforsyningen", "ruc-data-share", "ruc-data-share-link"])
-expect("settings shows key", dialog.keys["carto"].text(), "session-only")
+expect("settings shows key", dialog.keys["carto"], "session-only")
 
 dhm = find(dock.model.invisibleRootItem(), lambda i: (i.data(ROLE) or ("",))[0] == "service" and "datafordeler" in (i.data(ROLE)[2] or ""))
 expect("datafordeler service locked", dhm.text()[:2], "🔒 ")

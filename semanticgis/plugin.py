@@ -57,6 +57,10 @@ class SemanticGisPlugin:
         # Keys are added to requests as they are sent; an encrypted store stays locked until needed.
         KEYS.load(prompt=False)
         KEYS.install()
+        # Keys that expire (Dataforsyningen: 14 days for a private user): warn before, and when a provider refuses one.
+        KEYS.watch(lambda message: self.iface.messageBar().pushMessage("SemanticGIS", message, Qgis.MessageLevel.Warning, 15))
+        for message in KEYS.expiry_messages():
+            self.iface.messageBar().pushMessage("SemanticGIS", message, Qgis.MessageLevel.Warning, 15)
         QgsProject.instance().readProject.connect(self._project_read)
         icon = QIcon(os.path.join(os.path.dirname(__file__), "icon.svg"))
         self.action = QAction(icon, "SemanticGIS data network", self.iface.mainWindow())
@@ -138,6 +142,7 @@ class SemanticGisPlugin:
             statbank_values.unregister()
             join_detect.unregister()
         KEYS.uninstall()
+        KEYS.unwatch()
         if getattr(self, "metadata_keeper", None) is not None:
             self.metadata_keeper.stop()
             self.metadata_keeper = None

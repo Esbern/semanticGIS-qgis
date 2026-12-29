@@ -6,11 +6,17 @@ preprocessor adds `<param>=<key>` to every request to a matching host. A saved o
 therefore contains no keys, and whoever opens it uses their own.
 
 Keys are kept in the QGIS settings of the user profile, or, when chosen in Settings, encrypted in
-the QGIS authentication database (unlocked with the QGIS master password).
-"""
+the QGIS authentication database (unlocked with the QGIS master password). They stay in QGIS; Settings ›
+Keys › Export for scripts shows them as .env lines to copy into a project.
 
-from qgis.core import QgsApplication, QgsNetworkAccessManager, QgsSettings
-from qgis.PyQt.QtCore import QUrlQuery
+Beside each key (not secret, always in the QGIS settings): when it expires, if it does, and how its last
+test or use went, so that Settings › Keys can show it and the panel can warn before and after it stops working.
+"""
+import datetime
+
+from qgis.core import QgsApplication, QgsBlockingNetworkRequest, QgsNetworkAccessManager, QgsSettings
+from qgis.PyQt.QtCore import QUrl, QUrlQuery
+from qgis.PyQt.QtNetwork import QNetworkRequest
 
 from .catalogue import BUILTIN_PROFILES, AccessProfile
 from .catalogue_v2 import SHARE
@@ -18,13 +24,18 @@ from .catalogue_v2 import SHARE
 KEY_PREFIX = "semanticgis/keys/"
 KEY_IDS = "semanticgis/key_ids"            # profiles with a stored key (the encrypted store cannot list)
 ENCRYPTED = "semanticgis/keys_encrypted"
+EXPIRES = "semanticgis/key_expires/"     # <profile id> -> ISO date
+STATUS = "semanticgis/key_status/"       # <profile id> -> "<state>|<ISO date>"
+WARN_DAYS = 2                            # warn this many days before a key expires
+STATES = {"ok": "works", "wrong": "wrong key (refused, 401)", "refused": "not allowed for this service (403)",
+          "failed": "could not be tested (no answer)", "untested": "not tested (the provider gives no way to test a key)"}
 LEGACY_SETTINGS = {"dataforsyningen": "semanticgis/dataforsyningen_token", "datafordeler": "semanticgis/datafordeler_api_key"}
 
 
 # The data share: a link and a password instead of a key in the URL (no hosts, so nothing is added to requests).
 SHARE_PROFILES = {
-    SHARE + "-link": AccessProfile(SHARE + "-link", "RUC data share: link", "", [], page="/Access Profiles/ruc-data-share"),
-    SHARE: AccessProfile(SHARE, "RUC data share: password", "", [], page="/Access Profiles/ruc-data-share"),
+    SHARE + "-link": AccessProfile(SHARE + "-link", "RUC data share: link", "", [], page="/Access Profiles/ruc-data-share", env="RUC_SHAR"),
+    SHARE: AccessProfile(SHARE, "RUC data share: password", "", [], page="/Access Profiles/ruc-data-share", env="RUC_SHAR_TOKEN"),
 }
 
 
@@ -34,6 +45,8 @@ class KeyStore:
         self._keys = {}
         self.loaded = False
         self._preprocessor = None
+        self._warn = None
+        self._warned = set()
 
     # -- profiles and keys ---------------------------------------------------------------
 
@@ -95,6 +108,7 @@ class KeyStore:
         settings.setValue(ENCRYPTED, bool(encrypted))
         self._keys = kept
         self.loaded = True
+        self._warned.clear()      # a new key may be refused again: warn again
         self._open_share()
 
     def use(self, keys):
@@ -125,6 +139,111 @@ class KeyStore:
 
             return bool(self._keys.get(SHARE) and base_path(self._keys.get(SHARE + "-link")))
         return bool(self._keys.get(profile_id))
+
+    # -- expiry, tests and export (Settings › Keys) ----------------------------------------
+
+    @staticmethod
+    def expires(profile_id):
+        value = QgsSettings().value(EXPIRES + profile_id, "")
+        try:
+            return datetime.date.fromisoformat(value) if value else None
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def set_expires(profile_id, day):
+        if day:
+            QgsSettings().setValue(EXPIRES + profile_id, day.isoformat())
+        else:
+            QgsSettings().remove(EXPIRES + profile_id)
+
+    @staticmethod
+    def status(profile_id):
+        """(state, date) of the key's last test or refusal, or (None, None)."""
+        state, _, day = (QgsSettings().value(STATUS + profile_id, "") or "").partition("|")
+        return (state or None), (day or None)
+
+    @staticmethod
+    def set_status(profile_id, state):
+        if state:
+            QgsSettings().setValue(STATUS + profile_id, f"{state}|{datetime.date.today().isoformat()}")
+        else:
+            QgsSettings().remove(STATUS + profile_id)
+
+    @staticmethod
+    def test(profile, key, timeout=20):
+        """Try `key` on the profile's test address: ok (200), wrong (401), refused (403), failed or untested."""
+        from .layers import with_params
+
+        if not profile.test_url or not key:
+            return "untested"
+        def get(url):
+            request = QNetworkRequest(QUrl(url))
+            request.setTransferTimeout(timeout * 1000)
+            blocking = QgsBlockingNetworkRequest()
+            blocking.get(request, True)
+            reply = blocking.reply()
+            code = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+            return (int(code) if code else 0), bytes(reply.content())
+
+        code, body = get(with_params(profile.test_url, **{profile.param: key}))
+        if code == 200 and profile.test_placeholder:     # a wrong key gets the no-key placeholder, also with 200
+            plain_code, plain = get(profile.test_url)
+            return "wrong" if plain_code == 200 and plain == body else "ok" if plain_code else "failed"
+        return {200: "ok", 401: "wrong", 403: "refused"}.get(code, "failed")
+
+    def expiry_messages(self, today=None):
+        """Warnings for keys that have expired or expire within WARN_DAYS days."""
+        today = today or datetime.date.today()
+        out = []
+        for profile_id in sorted(self._keys):
+            profile, day = self.profiles.get(profile_id), self.expires(profile_id)
+            if profile is None or day is None:
+                continue
+            left = (day - today).days
+            if left < 0:
+                out.append(f"Your {profile.title} expired on {day:%d %b %Y}. Make a new one and enter it in SemanticGIS Settings › Keys.")
+            elif left <= WARN_DAYS:
+                when = "today" if left == 0 else "tomorrow" if left == 1 else f"in {left} days"
+                out.append(f"Your {profile.title} expires {when} ({day:%d %b}). Make a new one in time and enter it in SemanticGIS Settings › Keys.")
+        return out
+
+    def env_lines(self, keys=None):
+        """The keys as lines for a scripts' .env file (NAME=value), for the profiles that name a variable."""
+        keys = self._keys if keys is None else keys
+        lines = []
+        for profile in sorted({**self.profiles, **SHARE_PROFILES}.values(), key=lambda p: p.env or ""):
+            value = (keys.get(profile.id) or "").strip()
+            if profile.env and value:
+                lines.append(f"{profile.env}={value}")
+        return lines
+
+    # -- refusals during the session ---------------------------------------------------
+
+    def watch(self, warn):
+        """Call warn(message) once per provider when a request carrying the user's key is refused with 401."""
+        self._warn = warn
+        QgsNetworkAccessManager.instance().finished.connect(self._finished)
+
+    def unwatch(self):
+        try:
+            QgsNetworkAccessManager.instance().finished.disconnect(self._finished)
+        except (TypeError, RuntimeError):
+            pass
+        self._warn = None
+
+    def _finished(self, content):
+        code = content.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+        if not code or int(code) != 401 or self._warn is None:
+            return
+        host = content.request().url().host().lower()
+        for profile in list(self.profiles.values()):
+            if profile.hosts and profile.matches(host) and self._keys.get(profile.id) and profile.id not in self._warned:
+                self._warned.add(profile.id)
+                self.set_status(profile.id, "wrong")
+                self._warn(f"{profile.title}: the provider refused your key (401). It may have expired; "
+                           "make a new one and enter it in SemanticGIS Settings › Keys.")
+                return
 
     # -- services ----------------------------------------------------------------------
 

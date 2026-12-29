@@ -66,12 +66,19 @@ The plugin requires QGIS 3.34 or later, and runs on both QGIS 3 (Qt5) and QGIS 4
 
 ## Settings
 
-| Setting | Default | Purpose |
+The settings have three tabs (since 0.9.1-dev2):
+
+| Tab | Setting | Purpose |
 | --- | --- | --- |
-| Catalogue source | `https://semanticgis.org/Data/assets/` | Base URL or local folder holding `sphere-index.v1.json` and `services.v1.json` |
-| Documentation site | `https://semanticgis.org/Data` | Used to open leaf and dataset pages |
-| Your keys | — | One field per access profile in the catalogue: Datafordeleren API key, Dataforsyningen token, CARTO basemaps API key. See [Access Profiles](https://semanticgis.org/Data/Access-Profiles/) for where to get each |
-| Keep the keys encrypted | off | Store the keys in the QGIS authentication database (master password) instead of the QGIS settings file |
+| Keys | one row per provider | Datafordeleren API key, Dataforsyningen token, CARTO basemaps API key (from the site's [access paths](https://semanticgis.org/data/access-paths/)): status, expiry, *Add…* / *Change…* |
+| Keys | Keep the keys encrypted | off: store the keys in the QGIS authentication database (master password) instead of the QGIS settings file |
+| Keys | Export for scripts… | your keys as `.env` lines (`DATAFORDELER_API_KEY=…`) to copy into a project's `.env` for scripts and notebooks; the keys themselves stay in QGIS |
+| Sources | RUC data share | the share's link and password, from your teacher |
+| Advanced | Catalogue source | `https://semanticgis.org/data/assets/`: base URL or local folder holding the catalogue files |
+| Advanced | Documentation site | `https://semanticgis.org/data`: used to open leaf and dataset pages |
+| Advanced | Test connections… | see SSL errors below |
+
+*Add…* / *Change…* shows how to get a key and links to the provider's page, then **tests the key** when you click OK: *works*, *wrong key* (401) or *not allowed for this service* (403); CARTO, which answers a wrong key with a placeholder tile, is tested by comparing with the tile you get without a key. A key that fails can still be saved. A provider whose keys expire (Dataforsyningen: 14 days for a private user) fills in the expiry date, which you can change or clear; the plugin warns from two days before, and once per session when the provider refuses a stored key with 401.
 
 ### SSL errors ("The root certificate of the certificate chain is self-signed, and untrusted")
 
@@ -83,7 +90,7 @@ Datafordeleren's certificates chain to *Sectigo Public Server Authentication Roo
 
 The catalogue never contains keys. Each *access profile* in it names the hosts that need a key and the query parameter the key travels as (`apikey`, `token`, `key`). The plugin adds your key to every request to those hosts **as the request is sent**: the key is not written into layer sources, so a project you save or share contains none, and whoever opens it uses their own key (they need the plugin installed). Layers added by plugin versions before 0.7 still have the key in their source.
 
-In the panel, a service that needs a key you have not set is marked 🔒, and 🔑 once it is set; right-click it for *Set your … key* and *How to get a … key*. A service the nightly check could not verify for lack of a key counts as usable once you have that key.
+In the panel, a service that needs a key you have not set is marked 🔒, and 🔑 once it is set; right-click it for *Set your … key…* (the key dialog for that provider) and *How to get a … key*. A service the nightly check could not verify for lack of a key counts as usable once you have that key.
 
 Keys saved by earlier versions (Dataforsyningen token, Datafordeleren API key) are moved to the new settings automatically.
 
