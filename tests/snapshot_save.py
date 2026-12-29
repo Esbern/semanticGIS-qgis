@@ -200,6 +200,12 @@ plain = QgsVectorLayer("Point?crs=EPSG:25832", "Drawn by hand", "memory")
 dlg3 = N.SnapshotDialog(None, catalogue, plain)
 expect("own layer: nothing ticked", dlg3.picker.checked(), [])
 
+# DHM WCS loaded from In Denmark (no leaf): its leaf through the Datafordeleren register, Elevation
+dhm = QgsVectorLayer("Point?crs=EPSG:25832", "DHM WCS", "memory")      # stands in for the WCS: only its properties matter
+dhm.setCustomProperty(PROPERTY_PREFIX + "dataset", "datafordeler:4:5"); dhm.setCustomProperty(PROPERTY_PREFIX + "leaf", "")
+dlg4 = N.SnapshotDialog(None, catalogue, dhm)
+expect("register dataset: leaf through its register", dlg4.picker.checked(), ["elevation"])
+
 app.exitQgis()
 print("ALL OK" if not failures else f"{failures} FAILED")
 sys.exit(1 if failures else 0)

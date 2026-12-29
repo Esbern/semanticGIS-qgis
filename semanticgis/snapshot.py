@@ -214,6 +214,19 @@ class Original:
         self.id, self.title = id, title
 
 
+def leaves_of(catalogue, dataset):
+    """The leaves a catalogue dataset is listed under in the panel: its own, or through a Datafordeleren register
+    (DHM WCS has no leaf itself; the register Danmarks Højdemodel realises Elevation). For a layer loaded from a branch
+    without a leaf, e.g. In Denmark."""
+    if dataset is None:
+        return []
+    own = list(getattr(dataset, "leaves", []) or [])
+    if own or catalogue is None:
+        return own
+    return [leaf.id for leaf in catalogue.leaves.values()
+            if dataset in leaf.datasets or any(dataset in r.get("datasets", []) for r in catalogue.registers_for(leaf.id))]
+
+
 def layer_defaults(layer, catalogue=None):
     """What a snapshot of this layer is described with, from its metadata and the panel's properties: title,
     description, leaves, licence, attribution, derived_from (a catalogue dataset, or None)."""
@@ -230,7 +243,7 @@ def layer_defaults(layer, catalogue=None):
     known = catalogue.leaves if catalogue else {}
     leaves = [l for l in [layer.customProperty(PROPERTY_PREFIX + "leaf") or ""] + tagged
               if l and not l.startswith("sgis-") and (not known or l in known)]
-    leaves = list(dict.fromkeys(leaves)) or list(getattr(original, "leaves", []) or [])
+    leaves = list(dict.fromkeys(leaves)) or leaves_of(catalogue, original)
     return {"title": md.title() or layer.name(), "description": md.abstract(), "leaves": leaves,
             "licence": (list(md.licenses()) or [""])[0], "attribution": (list(md.rights()) or [""])[0], "derived_from": original}
 
