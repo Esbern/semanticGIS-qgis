@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugins>
-  <pyqgis_plugin name="SemanticGIS" version="0.9.1-dev8" plugin_id="semanticgis">
+  <pyqgis_plugin name="SemanticGIS" version="0.9.1-dev9" plugin_id="semanticgis">
     <description>Browse the SemanticGIS (SPHERE) data network and load its WFS, WMS and WMTS services</description>
     <about>SemanticGIS organises Danish and European geospatial data as a network of spheres, twigs and leaves: each leaf is a question you can ask of the data (for example "Which nature protection designations apply here?"). This plugin lets you browse that network or search it by question, and adds the services behind each leaf as layers. Every layer is tagged with the leaf and dataset it came from. The catalogue is published at semanticgis.org and checked against the live services.</about>
-    <version>0.9.1-dev8</version>
-    <changelog>0.9.1-dev8 Clip project layers to one GeoPackage can also save each clipped layer (and raster) as a snapshot in a SemanticGIS folder, described from the layer it was clipped from, so the clipped data shows in the panel (layers from the catalogue as Your copy under their dataset).
+    <version>0.9.1-dev9</version>
+    <changelog>0.9.1-dev9 Save a snapshot ticks the input layer's leaves also for layers made by tools or opened again from a GeoPackage (read from the layer's metadata), and finds the dataset it is a copy of the same way. Layers that Clip project layers to one GeoPackage adds to the project keep their leaf and dataset.
+0.9.1-dev8 Clip project layers to one GeoPackage can also save each clipped layer (and raster) as a snapshot in a SemanticGIS folder, described from the layer it was clipped from, so the clipped data shows in the panel (layers from the catalogue as Your copy under their dataset).
 0.9.1-dev7 Save a snapshot: right-click a layer › Save a snapshot (SemanticGIS)… saves a copy of the whole layer, the map view or a study area (GeoParquet or Cloud Optimized GeoTIFF; a WCS such as DHM works) in a SemanticGIS folder, described as on the RUC share (collection.json, snapshot.json with date, CRS, columns and history). A copy of a catalogue dataset is listed under it in the panel as Your copy. SemanticGIS folders: Add source › Local folder offers Make it a SemanticGIS folder for a folder without a catalog.json (an empty folder no longer fails), and Save a snapshot can make a new one.
 0.9.1-dev6 The RUC data share now answers only over RUC's VPN: when a file from it, or a source on it, cannot be read, the message says to connect to the VPN.
 0.9.1-dev5 Sources are read much faster (each level of the catalogue in parallel: the RUC share over VPN in 10 s instead of 60). A source dataset that is in the catalogue is no longer reported for lacking leaves (it has the catalogue's), and a snapshot the catalogue already lists (e.g. the RUC share added as a source) is not shown twice.
@@ -77,13 +78,13 @@
     <qgis_minimum_version>3.34</qgis_minimum_version>
     <qgis_maximum_version>4.99</qgis_maximum_version>
     <homepage>https://semanticgis.org</homepage>
-    <file_name>semanticgis.0.9.1-dev8.zip</file_name>
-    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.1-dev8/semanticgis/icon.svg</icon>
+    <file_name>semanticgis.0.9.1-dev9.zip</file_name>
+    <icon>https://raw.githubusercontent.com/Esbern/semanticGIS-qgis/v0.9.1-dev9/semanticgis/icon.svg</icon>
     <author_name>Esbern Holmes</author_name>
-    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.1-dev8/semanticgis.0.9.1-dev8.zip</download_url>
+    <download_url>https://github.com/Esbern/semanticGIS-qgis/releases/download/v0.9.1-dev9/semanticgis.0.9.1-dev9.zip</download_url>
     <uploaded_by>Esbern Holmes</uploaded_by>
-    <create_date>2026-12-29T16:19:54Z</create_date>
-    <update_date>2026-12-29T16:19:54Z</update_date>
+    <create_date>2026-12-29T16:27:27Z</create_date>
+    <update_date>2026-12-29T16:27:27Z</update_date>
     <experimental>False</experimental>
     <deprecated>False</deprecated>
     <tracker>https://github.com/Esbern/semanticGIS-qgis/issues</tracker>
