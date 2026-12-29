@@ -304,7 +304,8 @@ class SourceDialog(QDialog):
             sources_mod.configure(source, self.password.text(), self.user.text().strip())
             content = sources_mod.read_source(source)
         except (sources_mod.SourceError, OSError) as error:
-            self.result.setText(str(error))
+            from .dock import SemanticGisDock
+            self.result.setText(str(error) + SemanticGisDock.vpn_hint(sources_mod.base_of(source)))
             self.problems.setPlainText("")
             return False
         finally:

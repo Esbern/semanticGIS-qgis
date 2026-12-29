@@ -218,7 +218,8 @@ class SemanticGisDock(QDockWidget):
             self.sources.append((source, content, error, datasets))
             if error:
                 when = f" Using the copy read on {content.read_on}." if content else ""
-                self.iface.messageBar().pushMessage("SemanticGIS", f"Source {source.name} could not be read: {error}.{when}",
+                hint = self.vpn_hint(sources_mod.base_of(source))
+                self.iface.messageBar().pushMessage("SemanticGIS", f"Source {source.name} could not be read: {str(error).rstrip('.')}.{hint}{when}",
                                                     Qgis.MessageLevel.Warning, 10)
 
     def _sources_branch(self):
@@ -898,7 +899,16 @@ class SemanticGisDock(QDockWidget):
                 parameters["EXTENT"] = f"{e.xMinimum()},{e.xMaximum()},{e.yMinimum()},{e.yMaximum()}" + (f" [{crs}]" if crs else "")
         return processing.execAlgorithmDialog(tool["algorithm"], parameters)
 
-    def _run_layer_task(self, title, build, place):
+    # Servers that answer only over a VPN: said when a layer or source from them fails.
+    VPN_HOSTS = {"nc.ruc.dk": "The RUC data share answers only over RUC's VPN: connect to the VPN and try again."}
+
+    @classmethod
+    def vpn_hint(cls, address):
+        """' <hint>' when the address (a URL or GDAL path) is on a server that needs a VPN, else ''."""
+        found = next((h for host, h in cls.VPN_HOSTS.items() if f"//{host}/" in (address or "") or (address or "").endswith(f"//{host}")), "")
+        return " " + found if found else ""
+
+    def _run_layer_task(self, title, build, place, hint=""):
         """Build a layer in a background task (it talks to a server), add it on the main thread."""
         main_thread = QCoreApplication.instance().thread()
 
@@ -922,7 +932,7 @@ class SemanticGisDock(QDockWidget):
                     layer = build()
                 except RuntimeError as error:
                     QgsMessageLog.logMessage(f"{title}: {getattr(error, 'detail', '') or error}", "SemanticGIS", Qgis.MessageLevel.Critical)
-                    self.iface.messageBar().pushMessage("SemanticGIS", f"{error} (details: View › Panels › Log Messages › SemanticGIS)",
+                    self.iface.messageBar().pushMessage("SemanticGIS", f"{str(error).rstrip('.')}.{hint} (details: View › Panels › Log Messages › SemanticGIS)",
                                                         Qgis.MessageLevel.Critical)
                     return
             place(layer)
@@ -993,7 +1003,16 @@ class SemanticGisDock(QDockWidget):
             f"{dataset.title}{context}",
             lambda: self._build_with_legend(service, dataset, only_in_view, preferred, legend, locale),
             lambda layer: place_layer(layer, service, leaf, dataset, owner_title, legend, locale),
+            self._layer_hint(service),
         )
+
+    def _layer_hint(self, service):
+        if service.type != "file":
+            return ""
+        if service.access == SHARE:                    # a catalogue file on the RUC share: its link's server
+            from .share import base_path
+            return self.vpn_hint(base_path(KEYS.key(SHARE + "-link")) or "https://nc.ruc.dk/")
+        return self.vpn_hint(service.url)
 
     @staticmethod
     def page_url(path):

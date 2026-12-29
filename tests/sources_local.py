@@ -165,6 +165,13 @@ group = find(root, lambda i: i.text().startswith("📁 Test group, 2026-12-01"))
 expect("source files under the catalogue dataset", group is not None, True)
 data = find(group, lambda i: (i.data(ROLE) or ("",))[0] == "sharefile").data(ROLE)
 expect("file lookup", dock._share_lookup(data)[2].url.endswith("points.geojson"), True)
+expect("VPN hint for the RUC share", "RUC's VPN" in dock.vpn_hint("/vsicurl/https://nc.ruc.dk/public.php/dav/files/x/"), True)
+expect("no VPN hint elsewhere", dock.vpn_hint("/vsicurl/https://nc.example.org/x"), "")
+ruc = S.Source("ruc", "nextcloud", "RUC", "https://nc.ruc.dk/s/abc")
+dock._attach_sources([ruc], {"ruc": (None, "not found or not allowed")})
+expect("unreadable RUC source says VPN", "RUC's VPN" in dock.iface.bar.messages[-1], True)
+dock._attach_sources([local, offline], {"test-group": (S.read_source(local), None), "gone": (None, "no answer")})
+dock.rebuild()
 expect("no page for a source dataset", dock.page_for(("dataset", "test-group/new", None)), "")
 
 # -- a web folder: the same files through /vsicurl/ ---------------------------------------------------------------------
